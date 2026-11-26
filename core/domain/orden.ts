@@ -54,6 +54,42 @@ export interface NotaSeguimiento {
   texto: string;
 }
 
+/* ------------------------------------------------------------------ */
+/* Módulos internos (solo técnicos y encargados)                       */
+/* ------------------------------------------------------------------ */
+
+export const TIPOS_SUGERENCIA = ["SUGERENCIA", "OBSERVACION"] as const;
+export type TipoSugerencia = (typeof TIPOS_SUGERENCIA)[number];
+
+export const ETIQUETA_SUGERENCIA: Record<TipoSugerencia, string> = {
+  SUGERENCIA: "Sugerencia",
+  OBSERVACION: "Observación",
+};
+
+/** Solución técnica del problema: qué falló y cómo se resolvió. */
+export interface SolucionProblema {
+  causaRaiz: string;
+  trabajoRealizado: string;
+  repuestosUsados: string;
+  actualizadoEn?: string;
+  actualizadoPor?: string;
+}
+
+/** Sugerencia u observación interna del personal técnico. */
+export interface Sugerencia {
+  id: string;
+  tipo: TipoSugerencia;
+  texto: string;
+  autor: string;
+  fecha: string;
+  atendida: boolean;
+}
+
+export interface NuevaSugerencia {
+  tipo: TipoSugerencia;
+  texto: string;
+}
+
 export interface OrdenServicio {
   id: string;
   numeroServicio: string;
@@ -74,6 +110,10 @@ export interface OrdenServicio {
   checklistQa: ChecklistQa;
   historialEstados: HistorialEstado[];
   notasSeguimiento: NotaSeguimiento[];
+  /** Uso interno: no se envía al cliente ni se imprime en la boleta. */
+  solucionProblema: SolucionProblema;
+  /** Uso interno: no se envía al cliente ni se imprime en la boleta. */
+  sugerencias: Sugerencia[];
 }
 
 /** Datos mínimos que pide el mostrador al crear una orden. */
@@ -126,6 +166,27 @@ export function crearChecklistQaVacio(): ChecklistQa {
     sonidoOk: false,
     wifiRedOk: false,
     observacionesQa: "",
+  };
+}
+
+/** Solución técnica vacía (módulo interno). */
+export function crearSolucionProblemaVacia(): SolucionProblema {
+  return {
+    causaRaiz: "",
+    trabajoRealizado: "",
+    repuestosUsados: "",
+  };
+}
+
+/** Crea una sugerencia/observación interna con su autor y fecha. */
+export function crearSugerencia(datos: NuevaSugerencia, autor: string): Sugerencia {
+  return {
+    id: generarId(),
+    tipo: datos.tipo,
+    texto: datos.texto.trim(),
+    autor: autor.trim() || "técnico",
+    fecha: new Date().toISOString(),
+    atendida: false,
   };
 }
 
@@ -202,6 +263,8 @@ export function crearOrdenServicio(input: NuevaOrdenInput): OrdenServicio {
       },
     ],
     notasSeguimiento: [],
+    solucionProblema: crearSolucionProblemaVacia(),
+    sugerencias: [],
   };
 }
 

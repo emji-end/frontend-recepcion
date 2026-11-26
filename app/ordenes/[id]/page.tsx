@@ -8,6 +8,7 @@ import {
   ArrowRight,
   CalendarClock,
   Loader2,
+  Lock,
   MessageCircle,
   RotateCcw,
   Save,
@@ -36,6 +37,9 @@ import { generarEnlaceWhatsapp, mensajeEstadoOrden } from "@/core/utils/whatsapp
 import { CotizadorServicios } from "@/modules/diagnostico/components/cotizador-servicios";
 import { ChecklistQa } from "@/modules/qa/components/checklist-qa";
 import { BitacoraNotas } from "@/modules/seguimiento/components/bitacora-notas";
+import { SolucionProblema } from "@/modules/solucion/components/solucion-problema";
+import { SugerenciasObservaciones } from "@/modules/sugerencias/components/sugerencias-observaciones";
+import { useAccesoInterno } from "@/modules/taller/hooks/use-rol";
 
 export default function OrdenDetallePage({ params }: { params: Promise<{ id: string }> }) {
   return (
@@ -105,6 +109,7 @@ function DetalleOrden({
   orden: OrdenServicio;
   onActualizada: (orden: OrdenServicio) => void;
 }) {
+  const accesoInterno = useAccesoInterno();
   const [tecnico, setTecnico] = useState(orden.tecnicoAsignado);
   const [diagnostico, setDiagnostico] = useState(orden.diagnosticoObservaciones);
   const [guardandoTecnico, setGuardandoTecnico] = useState(false);
@@ -451,6 +456,25 @@ function DetalleOrden({
           </Card>
 
           <BitacoraNotas orden={orden} onActualizada={onActualizada} />
+
+          {accesoInterno ? (
+            <section className="space-y-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.03] p-3">
+              <div className="flex items-center gap-2 px-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300">
+                <Lock className="size-3.5" aria-hidden />
+                Uso interno · oculto para el cliente
+              </div>
+              <SolucionProblema
+                key={`solucion-${orden.id}`}
+                orden={orden}
+                onActualizada={onActualizada}
+              />
+              <SugerenciasObservaciones
+                key={`sugerencias-${orden.id}`}
+                orden={orden}
+                onActualizada={onActualizada}
+              />
+            </section>
+          ) : null}
         </div>
 
         <div className="space-y-4 xl:col-span-2">

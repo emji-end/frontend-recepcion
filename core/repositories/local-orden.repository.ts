@@ -3,15 +3,20 @@ import {
   calcularTotalBs,
   crearChecklistQaVacio,
   crearOrdenServicio,
+  crearSugerencia,
   generarId,
   type CambiosOrden,
   type ChecklistQa,
   type HistorialEstado,
   type ItemServicio,
   type NuevaOrdenInput,
+  type NuevaSugerencia,
   type NotaSeguimiento,
   type OrdenServicio,
+  type SolucionProblema,
+  type Sugerencia,
   type TipoItemServicio,
+  type TipoSugerencia,
 } from "../domain/orden";
 import type { OrdenRepository } from "./orden.repository";
 
@@ -129,6 +134,43 @@ function normalizarNotas(valor: unknown): NotaSeguimiento[] {
   });
 }
 
+function normalizarSolucion(valor: unknown): SolucionProblema {
+  const crudo = (valor && typeof valor === "object" ? valor : {}) as Record<string, unknown>;
+  return {
+    causaRaiz: texto(crudo.causaRaiz),
+    trabajoRealizado: texto(crudo.trabajoRealizado),
+    repuestosUsados: texto(crudo.repuestosUsados),
+    actualizadoEn:
+      typeof crudo.actualizadoEn === "string" ? crudo.actualizadoEn : undefined,
+    actualizadoPor:
+      typeof crudo.actualizadoPor === "string" ? crudo.actualizadoPor : undefined,
+  };
+}
+
+function esTipoSugerencia(valor: unknown): valor is TipoSugerencia {
+  return valor === "SUGERENCIA" || valor === "OBSERVACION";
+}
+
+function normalizarSugerencias(valor: unknown): Sugerencia[] {
+  if (!Array.isArray(valor)) return [];
+  return valor.flatMap((crudo) => {
+    if (!crudo || typeof crudo !== "object") return [];
+    const sugerencia = crudo as Record<string, unknown>;
+    if (typeof sugerencia.texto !== "string" || !sugerencia.texto.trim()) return [];
+    return [
+      {
+        id: typeof sugerencia.id === "string" ? sugerencia.id : generarId(),
+        tipo: esTipoSugerencia(sugerencia.tipo) ? sugerencia.tipo : "OBSERVACION",
+        texto: sugerencia.texto,
+        autor: texto(sugerencia.autor, "técnico"),
+        fecha:
+          typeof sugerencia.fecha === "string" ? sugerencia.fecha : new Date().toISOString(),
+        atendida: booleano(sugerencia.atendida),
+      },
+    ];
+  });
+}
+
 /** Convierte datos desconocidos (localStorage viejo o API) en una OrdenServicio válida. */
 export function normalizarOrden(crudo: unknown): OrdenServicio | null {
   if (!crudo || typeof crudo !== "object") return null;
@@ -163,6 +205,8 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
     checklistQa: normalizarChecklist(orden.checklistQa),
     historialEstados: normalizarHistorial(orden.historialEstados, fechaRecepcion),
     notasSeguimiento: normalizarNotas(orden.notasSeguimiento),
+    solucionProblema: normalizarSolucion(orden.solucionProblema),
+    sugerencias: normalizarSugerencias(orden.sugerencias),
   };
 }
 
@@ -304,6 +348,58 @@ export class LocalOrdenRepository implements OrdenRepository {
       texto: limpia,
     };
     ordenes[indice].notasSeguimiento = [...ordenes[indice].notasSeguimiento, nota];
+    escribirCrudo(ordenes);
+    return ordenes[indice];
+  }
+
+  async actualizarSolucion(
+    id: string,
+    solucion: SolucionProblema,
+    usuarioId = "tecnico",
+  ): Promise<OrdenServicio> {
+    const ordenes = leerCrudo();
+    const indice = ordenes.findIndex((orden) => orden.id === id);
+    if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
+
+    ordenes[indice].solucionProblema = {
+      causaRaiz: solucion.causaRaiz.trim(),
+      trabajoRealizado: solucion.trabajoRealizado.trim(),
+      repuestosUsados: solucion.repuestosUsados.trim(),
+      actualizadoEn: new Date().toISOString(),
+      actualizadoPor: usuarioId,
+    };
+    escribirCrudo(ordenes);
+    return ordenes[indice];
+  }
+
+  async agregarSugerencia(
+    id: string,
+    sugerencia: NuevaSugerencia,
+    autor = "tecnico",
+  ): Promise<OrdenServicio> {
+    const ordenes = leerCrudo();
+    const indice = ordenes.findIndex((orden) => orden.id === id);
+    if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
+    if (!sugerencia.texto.trim()) return ordenes[indice];
+
+    ordenes[indice].sugerencias = [
+      crearSugerencia(sugerencia, autor),
+      ...ordenes[indice].sugerencias,
+    ];
+    escribirCrudo(ordenes);
+    return ordenes[indice];
+  }
+
+  async alternarSugerenciaAtendida(id: string, sugerenciaId: string): Promise<OrdenServicio> {
+    const ordenes = leerCrudo();
+    const indice = ordenes.findIndex((orden) => orden.id === id);
+    if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
+
+    ordenes[indice].sugerencias = ordenes[indice].sugerencias.map((sugerencia) =>
+      sugerencia.id === sugerenciaId
+        ? { ...sugerencia, atendida: !sugerencia.atendida }
+        : sugerencia,
+    );
     escribirCrudo(ordenes);
     return ordenes[indice];
   }

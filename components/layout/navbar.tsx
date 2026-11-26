@@ -10,12 +10,17 @@ import {
   LayoutDashboard,
   Loader2,
   Plus,
+  ShieldCheck,
   Wrench,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { cn } from "@/components/ui/utils";
+import { META_ROL, ROLES, puedeVerAreaTecnica, type RolUsuario } from "@/core/domain/usuario";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
+import { guardarRol } from "@/core/utils/sesion";
+import { useRol } from "@/modules/taller/hooks/use-rol";
 import { exportarOrdenesExcel, nombreReporte } from "@/modules/reportes/utils/exportar-excel";
 
 const ENLACES = [
@@ -26,6 +31,7 @@ const ENLACES = [
 type Aviso = { tipo: "ok" | "error"; texto: string };
 
 export function Navbar() {
+  const rol = useRol();
   const [exportando, setExportando] = useState(false);
   const [aviso, setAviso] = useState<Aviso | null>(null);
 
@@ -56,7 +62,7 @@ export function Navbar() {
 
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-[1500px] items-center justify-between gap-3 px-4 lg:px-6">
+      <div className="mx-auto flex min-h-16 w-full max-w-[1500px] flex-wrap items-center justify-between gap-2 px-4 py-2 lg:px-6">
         <Link href="/" className="group flex items-center gap-3">
           <span className="flex size-9 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-400">
             <Wrench className="size-5" aria-hidden />
@@ -73,7 +79,30 @@ export function Navbar() {
           <NavLinks />
         </Suspense>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {puedeVerAreaTecnica(rol) ? (
+            <Button asChild variant="ghost" size="sm" title="Área técnica (solo personal)">
+              <Link href="/taller">
+                <ShieldCheck aria-hidden />
+                <span className="hidden lg:inline">Área técnica</span>
+              </Link>
+            </Button>
+          ) : null}
+
+          <Select
+            aria-label="Modo de acceso"
+            title={`Vista de demostración por rol (${META_ROL[rol].descripcion})`}
+            value={rol}
+            onChange={(evento) => guardarRol(evento.target.value as RolUsuario)}
+            className="h-8 w-[7.5rem] text-xs"
+          >
+            {ROLES.map((valor) => (
+              <option key={valor} value={valor}>
+                {META_ROL[valor].etiqueta}
+              </option>
+            ))}
+          </Select>
+
           <Button
             variant="outline"
             size="sm"

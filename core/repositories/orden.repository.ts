@@ -4,7 +4,9 @@ import type {
   ChecklistQa,
   ItemServicio,
   NuevaOrdenInput,
+  NuevaSugerencia,
   OrdenServicio,
+  SolucionProblema,
 } from "../domain/orden";
 
 /**
@@ -41,5 +43,19 @@ export interface OrdenRepository {
   actualizarItems(id: string, items: ItemServicio[]): Promise<OrdenServicio>;
   actualizarChecklist(id: string, checklist: ChecklistQa): Promise<OrdenServicio>;
   agregarNotaSeguimiento(id: string, texto: string, usuarioId?: string): Promise<OrdenServicio>;
+  /** Módulo interno: registra la solución técnica (causa raíz, trabajo y repuestos). */
+  actualizarSolucion(
+    id: string,
+    solucion: SolucionProblema,
+    usuarioId?: string,
+  ): Promise<OrdenServicio>;
+  /** Módulo interno: agrega una sugerencia u observación del personal. */
+  agregarSugerencia(
+    id: string,
+    sugerencia: NuevaSugerencia,
+    autor?: string,
+  ): Promise<OrdenServicio>;
+  /** Módulo interno: alterna entre pendiente y atendida. */
+  alternarSugerenciaAtendida(id: string, sugerenciaId: string): Promise<OrdenServicio>;
   eliminar(id: string): Promise<void>;
 }
