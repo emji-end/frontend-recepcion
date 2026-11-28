@@ -4,11 +4,14 @@ import {
   crearChecklistQaVacio,
   crearOrdenServicio,
   crearSugerencia,
+  generarClienteId,
   generarId,
+  normalizarCelularBolivia,
   type CambiosOrden,
   type ChecklistQa,
   type HistorialEstado,
   type ItemServicio,
+  type NivelDificultad,
   type NuevaOrdenInput,
   type NuevaSugerencia,
   type NotaSeguimiento,
@@ -18,6 +21,8 @@ import {
   type TipoItemServicio,
   type TipoSugerencia,
 } from "../domain/orden";
+import type { ImportMetadata } from "../domain/importacion";
+import { asegurarEsquema } from "./almacen";
 import type { OrdenRepository } from "./orden.repository";
 
 export const CLAVE_ALMACENAMIENTO = "compmaster_ordenes_v1";
@@ -28,6 +33,7 @@ const USUARIO_POR_DEFECTO = "mostrador";
 
 function leerCrudo(): OrdenServicio[] {
   if (typeof window === "undefined") return [];
+  asegurarEsquema();
   try {
     const raw = window.localStorage.getItem(CLAVE_ALMACENAMIENTO);
     if (!raw) return [];
@@ -171,6 +177,40 @@ function normalizarSugerencias(valor: unknown): Sugerencia[] {
   });
 }
 
+function numero(valor: unknown, porDefecto = 0): number {
+  return typeof valor === "number" && Number.isFinite(valor) ? valor : porDefecto;
+}
+
+function normalizarNivel(valor: unknown): NivelDificultad {
+  return valor === "Básico" || valor === "Intermedio" || valor === "Avanzado" ? valor : "";
+}
+
+function normalizarTecnicos(valor: unknown, tecnicoAsignado: string): string[] {
+  const lista = Array.isArray(valor)
+    ? valor.filter((nombre): nombre is string => typeof nombre === "string" && nombre.trim() !== "")
+    : [];
+  if (lista.length > 0) return lista;
+  return tecnicoAsignado ? [tecnicoAsignado] : [];
+}
+
+function normalizarOrigen(valor: unknown): ImportMetadata | undefined {
+  if (!valor || typeof valor !== "object") return undefined;
+  const crudo = valor as Record<string, unknown>;
+  if (typeof crudo.sourceFile !== "string" || typeof crudo.sourceSheet !== "string") {
+    return undefined;
+  }
+  return {
+    sourceFile: crudo.sourceFile,
+    sourceSheet: crudo.sourceSheet,
+    sourceRow: Math.trunc(numero(crudo.sourceRow, 0)),
+    originalId: typeof crudo.originalId === "string" ? crudo.originalId : undefined,
+    importedAt:
+      typeof crudo.importedAt === "string" ? crudo.importedAt : new Date().toISOString(),
+    importBatchId:
+      typeof crudo.importBatchId === "string" ? crudo.importBatchId : "importacion",
+  };
+}
+
 /** Convierte datos desconocidos (localStorage viejo o API) en una OrdenServicio válida. */
 export function normalizarOrden(crudo: unknown): OrdenServicio | null {
   if (!crudo || typeof crudo !== "object") return null;
@@ -179,6 +219,15 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
 
   const fechaRecepcion = texto(orden.fechaRecepcion, new Date().toISOString());
   const items = normalizarItems(orden.items);
+  const historialEstados = normalizarHistorial(orden.historialEstados, fechaRecepcion);
+  const estadoActual = esEstadoOrden(orden.estadoActual)
+    ? orden.estadoActual
+    : historialEstados.at(-1)?.estado ?? "RECIBIDO";
+  const clienteNombre = texto(orden.clienteNombre);
+  const clienteCelular = texto(orden.clienteCelular);
+  const tecnicoAsignado = texto(orden.tecnicoAsignado);
+  const totalDesdeItems = calcularTotalBs(items);
+  const totalGuardado = numero(orden.totalBs);
 
   return {
     id: orden.id,
@@ -190,23 +239,50 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
     fechaEntregaEstimada:
       typeof orden.fechaEntregaEstimada === "string" ? orden.fechaEntregaEstimada : undefined,
     fechaEntregaReal: typeof orden.fechaEntregaReal === "string" ? orden.fechaEntregaReal : undefined,
-    clienteNombre: texto(orden.clienteNombre),
-    clienteCelular: texto(orden.clienteCelular),
+    clienteId: texto(orden.clienteId) || generarClienteId(clienteCelular, clienteNombre),
+    clienteNombre,
+    clienteCelular,
+    clienteCelularOriginal: texto(orden.clienteCelularOriginal, clienteCelular),
+    clienteCelularNormalizado:
+      texto(orden.clienteCelularNormalizado) || normalizarCelularBolivia(clienteCelular),
     equipoTipo:
       orden.equipoTipo === "LAPTOP" || orden.equipoTipo === "PC" || orden.equipoTipo === "OTRO"
         ? orden.equipoTipo
         : "OTRO",
     equipoDetalle: texto(orden.equipoDetalle),
+    marca: texto(orden.marca),
+    modelo: texto(orden.modelo),
+    numeroSerie: texto(orden.numeroSerie),
+    accesorios: texto(orden.accesorios),
+    ubicacion: texto(orden.ubicacion),
     reporteProblema: texto(orden.reporteProblema),
     diagnosticoObservaciones: texto(orden.diagnosticoObservaciones),
-    tecnicoAsignado: texto(orden.tecnicoAsignado),
+    nivelDificultad: normalizarNivel(orden.nivelDificultad),
+    tecnicoAsignado,
+    tecnicos: normalizarTecnicos(orden.tecnicos, tecnicoAsignado),
+    estadoActual,
+    estadoOriginal: texto(orden.estadoOriginal, estadoActual),
     items,
-    totalBs: calcularTotalBs(items),
+    totalBs: totalDesdeItems > 0 ? totalDesdeItems : totalGuardado,
+    costoServicio: numero(orden.costoServicio),
+    costoProducto: numero(orden.costoProducto),
+    anticipo: numero(orden.anticipo),
+    totalCobrado: numero(orden.totalCobrado),
+    garantiaMeses:
+      typeof orden.garantiaMeses === "number" && Number.isFinite(orden.garantiaMeses)
+        ? orden.garantiaMeses
+        : null,
+    garantiaRealizada: booleano(orden.garantiaRealizada),
     checklistQa: normalizarChecklist(orden.checklistQa),
-    historialEstados: normalizarHistorial(orden.historialEstados, fechaRecepcion),
+    historialEstados,
     notasSeguimiento: normalizarNotas(orden.notasSeguimiento),
     solucionProblema: normalizarSolucion(orden.solucionProblema),
     sugerencias: normalizarSugerencias(orden.sugerencias),
+    origen: normalizarOrigen(orden.origen),
+    requiereRevision: booleano(orden.requiereRevision),
+    motivosRevision: Array.isArray(orden.motivosRevision)
+      ? orden.motivosRevision.filter((motivo): motivo is string => typeof motivo === "string")
+      : [],
   };
 }
 
@@ -217,7 +293,7 @@ function ordenarPorFecha(ordenes: OrdenServicio[]): OrdenServicio[] {
 }
 
 function estadoActualDe(orden: OrdenServicio): EstadoOrden {
-  return orden.historialEstados[orden.historialEstados.length - 1]?.estado ?? "RECIBIDO";
+  return orden.estadoActual ?? orden.historialEstados[orden.historialEstados.length - 1]?.estado ?? "RECIBIDO";
 }
 
 export class LocalOrdenRepository implements OrdenRepository {
@@ -238,6 +314,30 @@ export class LocalOrdenRepository implements OrdenRepository {
     else ordenes.unshift(normalizada);
     escribirCrudo(ordenes);
     return normalizada;
+  }
+
+  async saveMany(
+    nuevas: OrdenServicio[],
+  ): Promise<{ creadas: number; actualizadas: number }> {
+    const ordenes = leerCrudo();
+    let creadas = 0;
+    let actualizadas = 0;
+
+    for (const cruda of nuevas) {
+      const normalizada = normalizarOrden(cruda);
+      if (!normalizada) continue;
+      const indice = ordenes.findIndex((actual) => actual.id === normalizada.id);
+      if (indice >= 0) {
+        ordenes[indice] = normalizada;
+        actualizadas += 1;
+      } else {
+        ordenes.unshift(normalizada);
+        creadas += 1;
+      }
+    }
+
+    escribirCrudo(ordenes);
+    return { creadas, actualizadas };
   }
 
   async create(input: NuevaOrdenInput): Promise<OrdenServicio> {
@@ -307,6 +407,7 @@ export class LocalOrdenRepository implements OrdenRepository {
         nota: nota?.trim() ? nota.trim() : undefined,
       },
     ];
+    orden.estadoActual = estado;
     ordenes[indice] = orden;
 
     escribirCrudo(ordenes);
@@ -318,8 +419,13 @@ export class LocalOrdenRepository implements OrdenRepository {
     const indice = ordenes.findIndex((orden) => orden.id === id);
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
 
+    const totalCalculado = calcularTotalBs(items);
+    const totalPrevio = ordenes[indice].totalBs;
     ordenes[indice].items = items;
-    ordenes[indice].totalBs = calcularTotalBs(items);
+    // Los ítems importados del reporte no traen precio unitario: se conserva
+    // el total original mientras no se agregue un ítem con precio.
+    ordenes[indice].totalBs =
+      totalCalculado > 0 ? totalCalculado : items.length > 0 ? totalPrevio : 0;
     escribirCrudo(ordenes);
     return ordenes[indice];
   }

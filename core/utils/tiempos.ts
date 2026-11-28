@@ -1,4 +1,4 @@
-import { META_ESTADO, type EstadoOrden } from "../domain/estados";
+import { esEstadoFinal, META_ESTADO, type EstadoOrden } from "../domain/estados";
 import type { OrdenServicio } from "../domain/orden";
 
 /**
@@ -50,7 +50,12 @@ const HORA = 60 * MINUTO;
 const DIA = 24 * HORA;
 
 export function estadoActualDe(orden: OrdenServicio): EstadoOrden {
-  return orden.historialEstados.at(-1)?.estado ?? "RECIBIDO";
+  return orden.estadoActual ?? orden.historialEstados.at(-1)?.estado ?? "RECIBIDO";
+}
+
+/** Órdenes que siguen en el taller (no entregadas, canceladas ni dadas de baja). */
+export function esOrdenActiva(orden: OrdenServicio): boolean {
+  return !esEstadoFinal(estadoActualDe(orden));
 }
 
 export function fechaEstadoActualDe(orden: OrdenServicio): string {

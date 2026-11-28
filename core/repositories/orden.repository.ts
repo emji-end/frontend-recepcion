@@ -25,6 +25,8 @@ export interface OrdenRepository {
   getById(id: string): Promise<OrdenServicio | null>;
   /** Inserta o reemplaza una orden completa (uso administrativo/importación). */
   save(orden: OrdenServicio): Promise<OrdenServicio>;
+  /** Inserta un lote (importación) en una sola escritura. */
+  saveMany(ordenes: OrdenServicio[]): Promise<{ creadas: number; actualizadas: number }>;
   /** Crea la orden y registra el estado RECIBIDO con fecha/hora exacta. */
   create(input: NuevaOrdenInput): Promise<OrdenServicio>;
   /** Actualiza datos editables conservando id e historial. */

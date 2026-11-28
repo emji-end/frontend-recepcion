@@ -1,17 +1,20 @@
 import { ESTADOS_ORDEN, META_ESTADO } from "@/core/domain/estados";
 import {
-  calcularTotalBs,
+  calcularSaldo,
   checklistCompleto,
   ETIQUETA_EQUIPO,
   ETIQUETA_ITEM,
   type OrdenServicio,
 } from "@/core/domain/orden";
+import type { PedidoComponente } from "@/core/domain/pedido";
+import type { TarifaItem } from "@/core/domain/tarifario";
+import type { Tecnico } from "@/core/domain/tecnico";
 import { estadoActualDe, formatearFechaHora } from "@/core/utils/tiempos";
+import { construirClientes } from "@/modules/clientes/utils/construir-clientes";
 
 /**
- * Exporta todas las órdenes a un .xlsx para el reporte diario de oficina.
- * Se apoya en la librería `xlsx` (SheetJS) y se carga de forma diferida para
- * no inflar el bundle inicial del tablero.
+ * Exportación completa del sistema a .xlsx para oficina.
+ * Se carga `xlsx` de forma diferida para no inflar el bundle inicial.
  */
 
 function fechaArchivo(fecha: Date): string {
@@ -25,18 +28,31 @@ interface FilaOrden {
   Cliente: string;
   Celular: string;
   Equipo: string;
+  Marca: string;
+  Modelo: string;
+  "N° Serie": string;
   "Detalle del equipo": string;
   "Problema reportado": string;
   Diagnóstico: string;
-  Técnico: string;
+  Técnicos: string;
+  "Nivel dificultad": string;
   Estado: string;
+  "Estado original": string;
   "Fecha recepción": string;
   "Entrega estimada": string;
   "Entrega real": string;
   "Ítems cotizados": string;
   "Total aprobado (Bs)": number;
+  "Costo servicio": number;
+  "Costo repuestos": number;
+  Anticipo: number;
+  Cobrado: number;
+  Saldo: number;
   "QA completo": string;
+  "Requiere revisión": string;
+  "Motivos revisión": string;
   "Notas de seguimiento": string;
+  "Origen (archivo/hoja/fila)": string;
 }
 
 export function construirFilas(ordenes: readonly OrdenServicio[]): FilaOrden[] {
@@ -54,18 +70,33 @@ export function construirFilas(ordenes: readonly OrdenServicio[]): FilaOrden[] {
       Cliente: orden.clienteNombre,
       Celular: orden.clienteCelular,
       Equipo: ETIQUETA_EQUIPO[orden.equipoTipo],
+      Marca: orden.marca,
+      Modelo: orden.modelo,
+      "N° Serie": orden.numeroSerie,
       "Detalle del equipo": orden.equipoDetalle,
       "Problema reportado": orden.reporteProblema,
       Diagnóstico: orden.diagnosticoObservaciones,
-      Técnico: orden.tecnicoAsignado || "Sin asignar",
+      Técnicos: orden.tecnicos.join(", ") || "Sin asignar",
+      "Nivel dificultad": orden.nivelDificultad,
       Estado: META_ESTADO[estadoActualDe(orden)].etiqueta,
+      "Estado original": orden.estadoOriginal,
       "Fecha recepción": formatearFechaHora(orden.fechaRecepcion),
       "Entrega estimada": formatearFechaHora(orden.fechaEntregaEstimada),
       "Entrega real": formatearFechaHora(orden.fechaEntregaReal),
       "Ítems cotizados": items,
-      "Total aprobado (Bs)": calcularTotalBs(orden.items),
+      "Total aprobado (Bs)": orden.totalBs,
+      "Costo servicio": orden.costoServicio,
+      "Costo repuestos": orden.costoProducto,
+      Anticipo: orden.anticipo,
+      Cobrado: orden.totalCobrado,
+      Saldo: calcularSaldo(orden),
       "QA completo": checklistCompleto(orden.checklistQa) ? "Sí" : "No",
+      "Requiere revisión": orden.requiereRevision ? "Sí" : "No",
+      "Motivos revisión": orden.motivosRevision.join(" | "),
       "Notas de seguimiento": orden.notasSeguimiento.map((nota) => nota.texto).join(" | "),
+      "Origen (archivo/hoja/fila)": orden.origen
+        ? `${orden.origen.sourceFile} / ${orden.origen.sourceSheet} / ${orden.origen.sourceRow}`
+        : "Manual",
     };
   });
 }
@@ -76,63 +107,139 @@ export function construirResumen(ordenes: readonly OrdenServicio[]) {
     return {
       Estado: META_ESTADO[estado].etiqueta,
       Órdenes: delEstado.length,
-      "Total aprobado (Bs)": delEstado.reduce(
-        (total, orden) => total + calcularTotalBs(orden.items),
-        0,
-      ),
+      "Total aprobado (Bs)": delEstado.reduce((total, orden) => total + orden.totalBs, 0),
     };
   });
 
-  const totalGeneral = ordenes.reduce((total, orden) => total + calcularTotalBs(orden.items), 0);
   filas.push({
     Estado: "TOTAL",
     Órdenes: ordenes.length,
-    "Total aprobado (Bs)": totalGeneral,
+    "Total aprobado (Bs)": ordenes.reduce((total, orden) => total + orden.totalBs, 0),
   });
 
   return filas;
 }
 
-export async function exportarOrdenesExcel(ordenes: readonly OrdenServicio[]): Promise<void> {
+interface DatosReporte {
+  ordenes: OrdenServicio[];
+  tecnicos: Tecnico[];
+  tarifas: TarifaItem[];
+  pedidos: PedidoComponente[];
+}
+
+function filasClientes(ordenes: OrdenServicio[]) {
+  return construirClientes(ordenes).map((cliente) => ({
+    Cliente: cliente.nombre,
+    Celular: cliente.celular,
+    "Celular normalizado": cliente.celularNormalizado,
+    "Total órdenes": cliente.totalOrdenes,
+    Activas: cliente.activas,
+    Entregadas: cliente.entregadas,
+    "Total aprobado (Bs)": cliente.totalAprobado,
+    "Total cobrado (Bs)": cliente.totalCobrado,
+    "Saldo (Bs)": cliente.saldo,
+    Equipos: cliente.equipos.join(" | "),
+    "Primera visita": formatearFechaHora(cliente.primeraVisita),
+    "Última visita": formatearFechaHora(cliente.ultimaVisita),
+  }));
+}
+
+function filasTecnicos(tecnicos: Tecnico[], ordenes: OrdenServicio[]) {
+  return tecnicos.map((tecnico) => {
+    const nombre = tecnico.nombre.toLowerCase();
+    const asignadas = ordenes.filter((orden) =>
+      orden.tecnicos.some((asignado) => asignado.toLowerCase() === nombre),
+    );
+    return {
+      Técnico: tecnico.nombre,
+      Nivel: tecnico.nivel,
+      Especialidad: tecnico.especialidad,
+      Sucursal: tecnico.sucursal,
+      Estado: tecnico.estado,
+      Asignados: asignadas.length,
+      Entregados: asignadas.filter((orden) => estadoActualDe(orden) === "ENTREGADO").length,
+      "Total aprobado (Bs)": asignadas.reduce((total, orden) => total + orden.totalBs, 0),
+      "Requiere revisión": tecnico.requiereRevision ? "Sí" : "No",
+    };
+  });
+}
+
+function filasPedidos(pedidos: PedidoComponente[]) {
+  return pedidos.map((pedido) => ({
+    "N° Pedido": pedido.numeroPedido,
+    Componente: pedido.componente,
+    Especificación: pedido.especificacion,
+    Cantidad: pedido.cantidad,
+    Proveedor: pedido.proveedor,
+    "Ticket asociado": pedido.ticketAsociado,
+    "Tipo destino": pedido.tipoDestino,
+    "Cliente/Técnico": pedido.clienteTecnico,
+    "Fecha pedido": formatearFechaHora(pedido.fechaPedido ?? undefined),
+    "Llegada estimada": formatearFechaHora(pedido.fechaEstimadaLlegada ?? undefined),
+    "Fecha llegada": formatearFechaHora(pedido.fechaLlegada ?? undefined),
+    Estado: pedido.estado,
+    "Estado original": pedido.estadoOriginal,
+    "Costo mínimo (Bs)": pedido.costoMin ?? 0,
+    "Costo final (Bs)": pedido.costoFinal ?? 0,
+    Observaciones: pedido.observaciones,
+  }));
+}
+
+function filasTarifario(tarifas: TarifaItem[]) {
+  return tarifas.map((item) => ({
+    Categoría: item.categoria,
+    Subcategoría: item.subcategoria,
+    Ítem: item.nombre,
+    "Precio mínimo (Bs)": item.precioMin ?? 0,
+    "Precio máximo (Bs)": item.precioMax ?? 0,
+    "Precio referencial (Bs)": item.precioReferencial ?? 0,
+    "Precio cobrado (Bs)": item.precioCobrado ?? 0,
+    Notas: item.notas,
+    Activo: item.activo ? "Sí" : "No",
+  }));
+}
+
+export async function exportarReporteCompleto(datos: DatosReporte): Promise<void> {
   if (typeof window === "undefined") return;
-  if (ordenes.length === 0) {
+  if (datos.ordenes.length === 0) {
     throw new Error("No hay órdenes para exportar.");
   }
 
   const XLSX = await import("xlsx");
 
-  const hojaOrdenes = XLSX.utils.json_to_sheet(construirFilas(ordenes));
+  const hojaOrdenes = XLSX.utils.json_to_sheet(construirFilas(datos.ordenes));
   hojaOrdenes["!cols"] = [
-    { wch: 12 },
-    { wch: 10 },
-    { wch: 26 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 28 },
-    { wch: 40 },
-    { wch: 40 },
-    { wch: 18 },
-    { wch: 20 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 48 },
-    { wch: 18 },
-    { wch: 12 },
-    { wch: 40 },
+    { wch: 12 }, { wch: 10 }, { wch: 26 }, { wch: 14 }, { wch: 12 },
+    { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 28 }, { wch: 40 },
+    { wch: 40 }, { wch: 18 }, { wch: 12 }, { wch: 20 }, { wch: 18 },
+    { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 46 }, { wch: 16 },
+    { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
+    { wch: 10 }, { wch: 12 }, { wch: 40 }, { wch: 40 }, { wch: 34 },
   ];
 
-  const hojaResumen = XLSX.utils.json_to_sheet(construirResumen(ordenes));
-  hojaResumen["!cols"] = [{ wch: 26 }, { wch: 10 }, { wch: 22 }];
+  const hojaResumen = XLSX.utils.json_to_sheet(construirResumen(datos.ordenes));
+  hojaResumen["!cols"] = [{ wch: 26 }, { wch: 12 }, { wch: 22 }];
 
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hojaOrdenes, "Órdenes");
   XLSX.utils.book_append_sheet(libro, hojaResumen, "Resumen");
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasClientes(datos.ordenes)), "Clientes");
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasTecnicos(datos.tecnicos, datos.ordenes)), "Técnicos");
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasPedidos(datos.pedidos)), "Pedidos");
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filasTarifario(datos.tarifas)), "Tarifario");
 
   XLSX.writeFile(libro, `Reporte_COMPMASTER_${fechaArchivo(new Date())}.xlsx`);
 }
 
-/** Nombre que tendrá el archivo descargado (útil para mostrar en la UI). */
+export async function exportarOrdenesExcel(ordenes: readonly OrdenServicio[]): Promise<void> {
+  await exportarReporteCompleto({
+    ordenes: [...ordenes],
+    tecnicos: [],
+    tarifas: [],
+    pedidos: [],
+  });
+}
+
 export function nombreReporte(fecha: Date = new Date()): string {
   return `Reporte_COMPMASTER_${fechaArchivo(fecha)}.xlsx`;
 }

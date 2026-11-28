@@ -32,6 +32,11 @@ interface Formulario {
   clienteCelular: string;
   equipoTipo: EquipoTipo;
   equipoDetalle: string;
+  marca: string;
+  modelo: string;
+  numeroSerie: string;
+  accesorios: string;
+  ubicacion: string;
   reporteProblema: string;
   tecnicoAsignado: string;
 }
@@ -45,6 +50,11 @@ const FORMULARIO_INICIAL: Formulario = {
   clienteCelular: "",
   equipoTipo: "LAPTOP",
   equipoDetalle: "",
+  marca: "",
+  modelo: "",
+  numeroSerie: "",
+  accesorios: "",
+  ubicacion: "",
   reporteProblema: "",
   tecnicoAsignado: "",
 };
@@ -134,6 +144,11 @@ export function RecepcionForm({ onCreada }: RecepcionFormProps) {
         clienteCelular: formulario.clienteCelular,
         equipoTipo: formulario.equipoTipo,
         equipoDetalle: formulario.equipoDetalle,
+        marca: formulario.marca,
+        modelo: formulario.modelo,
+        numeroSerie: formulario.numeroSerie,
+        accesorios: formulario.accesorios,
+        ubicacion: formulario.ubicacion,
         reporteProblema: formulario.reporteProblema,
         tecnicoAsignado: formulario.tecnicoAsignado || undefined,
         fechaEntregaEstimada: formulario.fechaEntregaEstimada
@@ -243,6 +258,51 @@ export function RecepcionForm({ onCreada }: RecepcionFormProps) {
                 placeholder="Lenovo IdeaPad 3 + cargador"
                 value={formulario.equipoDetalle}
                 onChange={(evento) => cambiar("equipoDetalle", evento.target.value)}
+              />
+            </Field>
+
+            <Field label="Marca" htmlFor="marca">
+              <Input
+                id="marca"
+                placeholder="Lenovo"
+                value={formulario.marca}
+                onChange={(evento) => cambiar("marca", evento.target.value)}
+              />
+            </Field>
+
+            <Field label="Modelo" htmlFor="modelo">
+              <Input
+                id="modelo"
+                placeholder="IdeaPad 3"
+                value={formulario.modelo}
+                onChange={(evento) => cambiar("modelo", evento.target.value)}
+              />
+            </Field>
+
+            <Field label="N° de serie" htmlFor="numeroSerie">
+              <Input
+                id="numeroSerie"
+                placeholder="Opcional"
+                value={formulario.numeroSerie}
+                onChange={(evento) => cambiar("numeroSerie", evento.target.value)}
+              />
+            </Field>
+
+            <Field label="Accesorios recibidos" htmlFor="accesorios">
+              <Input
+                id="accesorios"
+                placeholder="Cargador, funda, mouse…"
+                value={formulario.accesorios}
+                onChange={(evento) => cambiar("accesorios", evento.target.value)}
+              />
+            </Field>
+
+            <Field label="Ubicación física" htmlFor="ubicacion">
+              <Input
+                id="ubicacion"
+                placeholder="Estante 2 / fila 3"
+                value={formulario.ubicacion}
+                onChange={(evento) => cambiar("ubicacion", evento.target.value)}
               />
             </Field>
 

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ChevronRight, Clock, Search } from "lucide-react";
+import { AlertTriangle, ChevronRight, Clock, Search } from "lucide-react";
 
 import { Badge, EstadoBadge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -65,6 +65,7 @@ function leerRelojEnServidor(): number {
 export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState<FiltroEstado>("TODOS");
+  const [limite, setLimite] = useState(150);
   const ahora = useSyncExternalStore(suscribirReloj, leerReloj, leerRelojEnServidor);
 
   const conteos = useMemo(() => {
@@ -85,10 +86,13 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
         orden.numeroServicio.toLowerCase().includes(busqueda) ||
         orden.clienteNombre.toLowerCase().includes(busqueda) ||
         orden.clienteCelular.toLowerCase().includes(busqueda) ||
-        orden.tecnicoAsignado.toLowerCase().includes(busqueda)
+        orden.tecnicoAsignado.toLowerCase().includes(busqueda) ||
+        orden.tecnicos.some((nombre) => nombre.toLowerCase().includes(busqueda))
       );
     });
   }, [ordenes, filtro, texto]);
+
+  const visibles = filtradas.slice(0, limite);
 
   return (
     <div className="space-y-3">
@@ -100,7 +104,10 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
           />
           <Input
             value={texto}
-            onChange={(evento) => setTexto(evento.target.value)}
+            onChange={(evento) => {
+              setTexto(evento.target.value);
+              setLimite(150);
+            }}
             placeholder="Buscar por N° servicio, cliente, celular o técnico…"
             className="pl-9"
             aria-label="Buscar órdenes"
@@ -114,7 +121,10 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
       <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
         <TabFiltro
           activo={filtro === "TODOS"}
-          onClick={() => setFiltro("TODOS")}
+          onClick={() => {
+            setFiltro("TODOS");
+            setLimite(150);
+          }}
           etiqueta="Todas"
           cantidad={ordenes.length}
         />
@@ -122,7 +132,10 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
           <TabFiltro
             key={estado}
             activo={filtro === estado}
-            onClick={() => setFiltro(estado)}
+            onClick={() => {
+              setFiltro(estado);
+              setLimite(150);
+            }}
             etiqueta={META_ESTADO[estado].etiqueta}
             cantidad={conteos.get(estado) ?? 0}
             punto={META_ESTADO[estado].punto}
@@ -156,7 +169,7 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
                   </td>
                 </tr>
               ) : (
-                filtradas.map((orden) => {
+                visibles.map((orden) => {
                   const estado = estadoActualDe(orden);
                   const tiempo = calcularTiempoEstado(orden, ahora);
                   const alerta = META_ALERTA[tiempo.alerta];
@@ -170,8 +183,14 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
                           href={`/ordenes/${orden.id}`}
                           className="font-semibold text-zinc-100 hover:text-emerald-300"
                         >
-                          {orden.numeroServicio}
+                          {orden.numeroServicio || "S/T"}
                         </Link>
+                        {orden.requiereRevision ? (
+                          <AlertTriangle
+                            className="ml-1 inline size-3 text-amber-400"
+                            aria-label="Requiere revisión"
+                          />
+                        ) : null}
                         <p className="text-[10px] text-zinc-500">{formatearFecha(orden.fechaRecepcion)}</p>
                       </td>
                       <td className="px-3 py-2.5">
@@ -223,6 +242,20 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
             </tbody>
           </table>
         </div>
+        {limite < filtradas.length ? (
+          <div className="flex items-center justify-between border-t border-zinc-800 px-3 py-2 text-xs text-zinc-500">
+            <span>
+              Mostrando {visibles.length} de {filtradas.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLimite((actual) => actual + 150)}
+              className="rounded px-2 py-1 text-emerald-400 transition-colors hover:bg-emerald-500/10"
+            >
+              Mostrar 150 más
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

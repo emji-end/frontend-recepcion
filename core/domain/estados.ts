@@ -1,7 +1,7 @@
 /**
  * Máquina de estados del flujo de servicio técnico de COMPMASTER.
- * Este archivo es el único lugar donde se definen los estados, sus etiquetas
- * y las transiciones válidas. La UI y el repositorio importan desde aquí.
+ * Los estados nuevos (repuesto, sin solución, cancelado, baja) se añadieron
+ * para reflejar los valores reales del Excel histórico sin inventar datos.
  */
 
 export const ESTADOS_ORDEN = [
@@ -9,27 +9,24 @@ export const ESTADOS_ORDEN = [
   "EN_DIAGNOSTICO",
   "ESPERANDO_APROBACION",
   "EN_REPARACION",
+  "ESPERANDO_REPUESTO",
   "EN_QA",
   "LISTO_PARA_ENTREGAR",
   "ENTREGADO",
+  "SIN_SOLUCION",
+  "CANCELADO",
+  "DADO_DE_BAJA",
 ] as const;
 
 export type EstadoOrden = (typeof ESTADOS_ORDEN)[number];
 
 export interface EstadoMeta {
-  /** Identificador del estado. */
   id: EstadoOrden;
-  /** Etiqueta visible en la interfaz. */
   etiqueta: string;
-  /** Descripción corta para tooltips o ayuda. */
   descripcion: string;
-  /** Clases de Tailwind para el badge (fondo + borde + texto). */
   badge: string;
-  /** Clase del punto de color. */
   punto: string;
-  /** Clase del texto del estado. */
   texto: string;
-  /** Posición dentro del flujo. */
   orden: number;
 }
 
@@ -70,6 +67,15 @@ export const META_ESTADO: Record<EstadoOrden, EstadoMeta> = {
     texto: "text-violet-300",
     orden: 3,
   },
+  ESPERANDO_REPUESTO: {
+    id: "ESPERANDO_REPUESTO",
+    etiqueta: "Esperando repuesto",
+    descripcion: "El equipo está detenido hasta que llegue un componente.",
+    badge: "border-orange-500/40 bg-orange-500/10 text-orange-300",
+    punto: "bg-orange-400",
+    texto: "text-orange-300",
+    orden: 4,
+  },
   EN_QA: {
     id: "EN_QA",
     etiqueta: "En QA",
@@ -77,7 +83,7 @@ export const META_ESTADO: Record<EstadoOrden, EstadoMeta> = {
     badge: "border-cyan-500/40 bg-cyan-500/10 text-cyan-300",
     punto: "bg-cyan-400",
     texto: "text-cyan-300",
-    orden: 4,
+    orden: 5,
   },
   LISTO_PARA_ENTREGAR: {
     id: "LISTO_PARA_ENTREGAR",
@@ -86,7 +92,7 @@ export const META_ESTADO: Record<EstadoOrden, EstadoMeta> = {
     badge: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
     punto: "bg-emerald-400",
     texto: "text-emerald-300",
-    orden: 5,
+    orden: 6,
   },
   ENTREGADO: {
     id: "ENTREGADO",
@@ -95,22 +101,51 @@ export const META_ESTADO: Record<EstadoOrden, EstadoMeta> = {
     badge: "border-teal-500/30 bg-teal-500/10 text-teal-200",
     punto: "bg-teal-300",
     texto: "text-teal-200",
-    orden: 6,
+    orden: 7,
+  },
+  SIN_SOLUCION: {
+    id: "SIN_SOLUCION",
+    etiqueta: "Sin solución",
+    descripcion: "No fue posible reparar el equipo o el cliente no aceptó.",
+    badge: "border-red-500/40 bg-red-500/10 text-red-300",
+    punto: "bg-red-400",
+    texto: "text-red-300",
+    orden: 8,
+  },
+  CANCELADO: {
+    id: "CANCELADO",
+    etiqueta: "Cancelado",
+    descripcion: "El cliente canceló el servicio.",
+    badge: "border-zinc-700 bg-zinc-800/60 text-zinc-400",
+    punto: "bg-zinc-500",
+    texto: "text-zinc-400",
+    orden: 9,
+  },
+  DADO_DE_BAJA: {
+    id: "DADO_DE_BAJA",
+    etiqueta: "Dado de baja",
+    descripcion: "Equipo abandonado o dado de baja por el taller.",
+    badge: "border-stone-700 bg-stone-800/60 text-stone-400",
+    punto: "bg-stone-500",
+    texto: "text-stone-400",
+    orden: 10,
   },
 };
 
-/** Orden canónico del flujo. */
 export const FLUJO_ESTADOS: readonly EstadoOrden[] = ESTADOS_ORDEN;
 
-/** Estados a los que se puede pasar desde cada estado. */
 export const TRANSICIONES_PERMITIDAS: Record<EstadoOrden, readonly EstadoOrden[]> = {
   RECIBIDO: ["EN_DIAGNOSTICO"],
-  EN_DIAGNOSTICO: ["ESPERANDO_APROBACION", "EN_REPARACION"],
-  ESPERANDO_APROBACION: ["EN_REPARACION", "EN_DIAGNOSTICO"],
-  EN_REPARACION: ["EN_QA"],
+  EN_DIAGNOSTICO: ["ESPERANDO_APROBACION", "EN_REPARACION", "SIN_SOLUCION"],
+  ESPERANDO_APROBACION: ["EN_REPARACION", "EN_DIAGNOSTICO", "CANCELADO"],
+  EN_REPARACION: ["ESPERANDO_REPUESTO", "EN_QA", "SIN_SOLUCION"],
+  ESPERANDO_REPUESTO: ["EN_REPARACION", "EN_QA"],
   EN_QA: ["LISTO_PARA_ENTREGAR", "EN_REPARACION"],
   LISTO_PARA_ENTREGAR: ["ENTREGADO", "EN_QA"],
   ENTREGADO: [],
+  SIN_SOLUCION: [],
+  CANCELADO: [],
+  DADO_DE_BAJA: [],
 };
 
 export function esEstadoOrden(valor: unknown): valor is EstadoOrden {
@@ -125,6 +160,12 @@ export function puedeTransicionar(desde: EstadoOrden, hacia: EstadoOrden): boole
   return TRANSICIONES_PERMITIDAS[desde].includes(hacia);
 }
 
+/** Estados que cierran la orden para efectos de métricas de "activas". */
 export function esEstadoFinal(estado: EstadoOrden): boolean {
-  return estado === "ENTREGADO";
+  return (
+    estado === "ENTREGADO" ||
+    estado === "SIN_SOLUCION" ||
+    estado === "CANCELADO" ||
+    estado === "DADO_DE_BAJA"
+  );
 }

@@ -25,7 +25,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/components/ui/utils";
 import { META_ESTADO, FLUJO_ESTADOS, TRANSICIONES_PERMITIDAS, type EstadoOrden } from "@/core/domain/estados";
-import { ETIQUETA_EQUIPO, formatearBs, type OrdenServicio } from "@/core/domain/orden";
+import { calcularSaldo, ETIQUETA_EQUIPO, formatearBs, type OrdenServicio } from "@/core/domain/orden";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
 import {
   calcularTiempoEstado,
@@ -110,7 +110,9 @@ function DetalleOrden({
   onActualizada: (orden: OrdenServicio) => void;
 }) {
   const accesoInterno = useAccesoInterno();
-  const [tecnico, setTecnico] = useState(orden.tecnicoAsignado);
+  const [tecnico, setTecnico] = useState(
+    orden.tecnicos.length > 0 ? orden.tecnicos.join(", ") : orden.tecnicoAsignado,
+  );
   const [diagnostico, setDiagnostico] = useState(orden.diagnosticoObservaciones);
   const [guardandoTecnico, setGuardandoTecnico] = useState(false);
   const [guardandoDiagnostico, setGuardandoDiagnostico] = useState(false);
@@ -171,8 +173,13 @@ function DetalleOrden({
     setGuardandoTecnico(true);
     setError(null);
     try {
+      const nombres = tecnico
+        .split(",")
+        .map((nombre) => nombre.trim())
+        .filter(Boolean);
       const actualizada = await ordenRepository.update(orden.id, {
-        tecnicoAsignado: tecnico.trim(),
+        tecnicoAsignado: nombres[0] ?? "",
+        tecnicos: nombres,
       });
       onActualizada(actualizada);
       setAviso("Técnico actualizado.");
@@ -215,6 +222,12 @@ function DetalleOrden({
               Orden N° {orden.numeroServicio}
             </h1>
             <EstadoBadge estado={estado} />
+            {orden.requiereRevision ? (
+              <Badge variant="warning" title={orden.motivosRevision.join("\n")}>
+                <AlertTriangle className="size-3" aria-hidden />
+                Requiere revisión
+              </Badge>
+            ) : null}
             <Badge className={alerta.badge}>
               <CalendarClock className="size-3" aria-hidden />
               {tiempo.texto}
@@ -257,6 +270,28 @@ function DetalleOrden({
 
       <div className="grid gap-4 xl:grid-cols-5">
         <div className="space-y-4 xl:col-span-3">
+          {orden.requiereRevision ? (
+            <Card className="border-amber-500/40 bg-amber-500/[0.04]">
+              <CardContent className="space-y-1 p-4">
+                <p className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                  <AlertTriangle className="size-4" aria-hidden />
+                  Este registro necesita revisión
+                </p>
+                <ul className="list-inside list-disc text-[11px] text-amber-200/90">
+                  {orden.motivosRevision.map((motivo) => (
+                    <li key={motivo}>{motivo}</li>
+                  ))}
+                </ul>
+                {orden.origen ? (
+                  <p className="pt-1 text-[10px] text-zinc-500">
+                    Origen: {orden.origen.sourceFile} · {orden.origen.sourceSheet} · fila{" "}
+                    {orden.origen.sourceRow}
+                  </p>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHeader>
               <CardTitle>Datos de recepción</CardTitle>
@@ -277,14 +312,26 @@ function DetalleOrden({
                   }
                 />
                 <Dato etiqueta="Equipo" valor={ETIQUETA_EQUIPO[orden.equipoTipo]} />
-                <Dato etiqueta="Marca / modelo / accesorios" valor={orden.equipoDetalle || "—"} />
+                <Dato etiqueta="Marca" valor={orden.marca || "—"} />
+                <Dato etiqueta="Modelo" valor={orden.modelo || "—"} />
+                <Dato etiqueta="N° de serie" valor={orden.numeroSerie || "—"} />
+                <Dato etiqueta="Accesorios" valor={orden.accesorios || "—"} />
+                <Dato etiqueta="Ubicación física" valor={orden.ubicacion || "—"} />
+                <Dato
+                  etiqueta="Detalle del equipo"
+                  valor={orden.equipoDetalle || "—"}
+                  className="sm:col-span-2"
+                />
                 <Dato
                   etiqueta="Problema reportado"
                   valor={orden.reporteProblema}
                   className="sm:col-span-2"
                 />
                 <Dato etiqueta="Sucursal" valor={orden.sucursal} />
-                <Dato etiqueta="Técnico asignado" valor={orden.tecnicoAsignado || "Sin asignar"} />
+                <Dato
+                  etiqueta="Técnico(s) asignado(s)"
+                  valor={orden.tecnicos.length > 0 ? orden.tecnicos.join(", ") : "Sin asignar"}
+                />
                 <Dato etiqueta="Recepción" valor={formatearFechaHora(orden.fechaRecepcion)} />
                 <Dato etiqueta="Diagnóstico" valor={formatearFechaHora(orden.fechaDiagnostico)} />
                 <Dato
@@ -300,7 +347,31 @@ function DetalleOrden({
                     </span>
                   }
                 />
+                <Dato etiqueta="Costo servicio" valor={formatearBs(orden.costoServicio)} />
+                <Dato etiqueta="Costo repuestos" valor={formatearBs(orden.costoProducto)} />
+                <Dato etiqueta="Anticipo" valor={formatearBs(orden.anticipo)} />
+                <Dato etiqueta="Total cobrado" valor={formatearBs(orden.totalCobrado)} />
+                <Dato
+                  etiqueta="Saldo pendiente"
+                  valor={
+                    <span
+                      className={
+                        calcularSaldo(orden) > 0 ? "font-semibold text-amber-300" : "text-zinc-300"
+                      }
+                    >
+                      {formatearBs(Math.max(0, calcularSaldo(orden)))}
+                    </span>
+                  }
+                />
               </dl>
+              {orden.origen ? (
+                <p className="mt-3 border-t border-zinc-800 pt-2 text-[10px] text-zinc-500">
+                  Importado desde <span className="text-zinc-400">{orden.origen.sourceFile}</span> ·
+                  hoja {orden.origen.sourceSheet} · fila {orden.origen.sourceRow} · lote{" "}
+                  {orden.origen.importBatchId}
+                  {orden.origen.originalId ? ` · ID original ${orden.origen.originalId}` : ""}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -399,13 +470,13 @@ function DetalleOrden({
               <CardDescription>Asigne el técnico y registre el diagnóstico.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Field label="Técnico asignado" htmlFor="tecnico" hint="Nombre del responsable.">
+              <Field label="Técnicos asignados" htmlFor="tecnico" hint="Separe varios nombres con coma.">
                 <div className="flex gap-2">
                   <Input
                     id="tecnico"
                     value={tecnico}
                     onChange={(evento) => setTecnico(evento.target.value)}
-                    placeholder="Ej: Técnico 1"
+                    placeholder="Ej: Felix, Mateo"
                   />
                   <Button
                     variant="secondary"

@@ -9,23 +9,38 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   Loader2,
+  PackageSearch,
   Plus,
   ShieldCheck,
+  Tags,
+  Users,
   Wrench,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/components/ui/utils";
-import { META_ROL, ROLES, puedeVerAreaTecnica, type RolUsuario } from "@/core/domain/usuario";
+import {
+  META_ROL,
+  ROLES,
+  puedeImportar,
+  puedeVerAreaTecnica,
+  type RolUsuario,
+} from "@/core/domain/usuario";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
+import { pedidoRepository } from "@/core/repositories/local-pedido.repository";
+import { tarifaRepository } from "@/core/repositories/local-tarifa.repository";
+import { tecnicoRepository } from "@/core/repositories/local-tecnico.repository";
 import { guardarRol } from "@/core/utils/sesion";
 import { useRol } from "@/modules/taller/hooks/use-rol";
-import { exportarOrdenesExcel, nombreReporte } from "@/modules/reportes/utils/exportar-excel";
+import { exportarReporteCompleto, nombreReporte } from "@/modules/reportes/utils/exportar-excel";
 
 const ENLACES = [
   { href: "/", etiqueta: "Tablero", icono: LayoutDashboard },
-  { href: "/ordenes/nueva", etiqueta: "Nueva recepción", icono: Plus },
+  { href: "/clientes", etiqueta: "Clientes", icono: Users },
+  { href: "/tecnicos", etiqueta: "Técnicos", icono: Wrench },
+  { href: "/tarifario", etiqueta: "Tarifario", icono: Tags },
+  { href: "/pedidos", etiqueta: "Pedidos", icono: PackageSearch },
 ] as const;
 
 type Aviso = { tipo: "ok" | "error"; texto: string };
@@ -44,8 +59,13 @@ export function Navbar() {
   async function exportar(): Promise<void> {
     setExportando(true);
     try {
-      const ordenes = await ordenRepository.getAll();
-      await exportarOrdenesExcel(ordenes);
+      const [ordenes, tecnicos, tarifas, pedidos] = await Promise.all([
+        ordenRepository.getAll(),
+        tecnicoRepository.getAll(),
+        tarifaRepository.getAll(),
+        pedidoRepository.getAll(),
+      ]);
+      await exportarReporteCompleto({ ordenes, tecnicos, tarifas, pedidos });
       setAviso({
         tipo: "ok",
         texto: `${nombreReporte()} generado con ${ordenes.length} órdenes.`,
@@ -75,8 +95,8 @@ export function Navbar() {
           </span>
         </Link>
 
-        <Suspense fallback={<NavFallback />}>
-          <NavLinks />
+        <Suspense fallback={<NavFallback mostrarImportar={puedeImportar(rol)} />}>
+          <NavLinks mostrarImportar={puedeImportar(rol)} />
         </Suspense>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -148,11 +168,11 @@ export function Navbar() {
   );
 }
 
-function NavLinks() {
+function NavLinks({ mostrarImportar }: { mostrarImportar: boolean }) {
   const pathname = usePathname();
 
   return (
-    <nav className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/60 p-1">
+    <nav className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-1">
       {ENLACES.map(({ href, etiqueta, icono: Icono }) => {
         const activo = href === "/" ? pathname === "/" : pathname.startsWith(href);
         return (
@@ -160,34 +180,58 @@ function NavLinks() {
             key={href}
             href={href}
             className={cn(
-              "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+              "flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
               activo
                 ? "bg-zinc-800 text-zinc-50 shadow-sm"
                 : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200",
             )}
           >
             <Icono className="size-3.5" aria-hidden />
-            <span className="hidden sm:inline">{etiqueta}</span>
+            <span className="hidden xl:inline">{etiqueta}</span>
           </Link>
         );
       })}
+      {mostrarImportar ? (
+        <Link
+          href="/importar"
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+            pathname.startsWith("/importar")
+              ? "bg-zinc-800 text-zinc-50 shadow-sm"
+              : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200",
+          )}
+          title="Importar Excel histórico"
+        >
+          <FileSpreadsheet className="size-3.5" aria-hidden />
+          <span className="hidden xl:inline">Importar</span>
+        </Link>
+      ) : null}
     </nav>
   );
 }
 
-function NavFallback() {
+function NavFallback({ mostrarImportar }: { mostrarImportar: boolean }) {
   return (
-    <nav className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/60 p-1">
+    <nav className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-1">
       {ENLACES.map(({ href, etiqueta, icono: Icono }) => (
         <Link
           key={href}
           href={href}
-          className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
+          className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
         >
           <Icono className="size-3.5" aria-hidden />
-          <span className="hidden sm:inline">{etiqueta}</span>
+          <span className="hidden xl:inline">{etiqueta}</span>
         </Link>
       ))}
+      {mostrarImportar ? (
+        <Link
+          href="/importar"
+          className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
+        >
+          <FileSpreadsheet className="size-3.5" aria-hidden />
+          <span className="hidden xl:inline">Importar</span>
+        </Link>
+      ) : null}
     </nav>
   );
 }

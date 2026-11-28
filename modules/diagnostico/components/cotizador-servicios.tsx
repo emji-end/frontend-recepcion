@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, Loader2, MessageCircle, Plus, Save, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, Loader2, MessageCircle, Plus, Save, Tags, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +21,8 @@ import {
   type TipoItemServicio,
 } from "@/core/domain/orden";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
+import { tarifaRepository } from "@/core/repositories/local-tarifa.repository";
+import { precioSugerido, type TarifaItem } from "@/core/domain/tarifario";
 import { generarEnlaceWhatsapp, mensajeCotizacion } from "@/core/utils/whatsapp";
 
 interface CotizadorServiciosProps {
@@ -42,6 +44,31 @@ export function CotizadorServicios({ orden, onActualizada }: CotizadorServiciosP
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
+  const [catalogo, setCatalogo] = useState<TarifaItem[]>([]);
+  const [catalogoId, setCatalogoId] = useState("");
+
+  useEffect(() => {
+    void tarifaRepository.getAll().then((items) => {
+      setCatalogo(items.filter((item) => item.activo));
+    });
+  }, []);
+
+  function cargarDelCatalogo(id: string): void {
+    setCatalogoId(id);
+    const item = catalogo.find((actual) => actual.id === id);
+    if (!item) return;
+
+    setDescripcion(item.nombre);
+    setPrecio(String(precioSugerido(item)));
+    if (/preventivo|mantenimiento|limpieza|reseteo/i.test(item.nombre)) {
+      setTipo("PREVENTIVO");
+    } else if (item.categoria === "Repuestos" || /repuesto|bater|pantalla|teclado|ssd|ram/i.test(item.nombre)) {
+      setTipo("VENTA");
+    } else {
+      setTipo("REPARACION");
+    }
+    setError(null);
+  }
 
   const total = useMemo(() => calcularTotalBs(items), [items]);
   const pendiente = useMemo(() => calcularPendienteBs(items), [items]);
@@ -117,6 +144,22 @@ export function CotizadorServicios({ orden, onActualizada }: CotizadorServiciosP
       </CardHeader>
 
       <CardContent className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Tags className="size-4 shrink-0 text-zinc-500" aria-hidden />
+          <Select
+            aria-label="Cargar ítem del tarifario"
+            value={catalogoId}
+            onChange={(evento) => cargarDelCatalogo(evento.target.value)}
+          >
+            <option value="">Cargar desde el tarifario…</option>
+            {catalogo.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.categoria} · {item.nombre} — {formatearBs(precioSugerido(item))}
+              </option>
+            ))}
+          </Select>
+        </div>
+
         <div className="grid gap-2 sm:grid-cols-[7rem_1fr_6.5rem_auto]">
           <Select
             aria-label="Tipo de ítem"

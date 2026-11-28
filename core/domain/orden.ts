@@ -1,4 +1,5 @@
 import type { EstadoOrden } from "./estados";
+import type { ImportMetadata } from "./importacion";
 
 /**
  * Entidades del dominio de COMPMASTER.
@@ -8,6 +9,7 @@ import type { EstadoOrden } from "./estados";
 
 export type EquipoTipo = "LAPTOP" | "PC" | "OTRO";
 export type TipoItemServicio = "PREVENTIVO" | "REPARACION" | "VENTA";
+export type NivelDificultad = "" | "Básico" | "Intermedio" | "Avanzado";
 
 export const EQUIPO_TIPOS: readonly EquipoTipo[] = ["LAPTOP", "PC", "OTRO"];
 export const TIPOS_ITEM: readonly TipoItemServicio[] = ["PREVENTIVO", "REPARACION", "VENTA"];
@@ -98,15 +100,34 @@ export interface OrdenServicio {
   fechaDiagnostico?: string;
   fechaEntregaEstimada?: string;
   fechaEntregaReal?: string;
+  clienteId: string;
   clienteNombre: string;
   clienteCelular: string;
+  clienteCelularOriginal: string;
+  clienteCelularNormalizado: string;
   equipoTipo: EquipoTipo;
   equipoDetalle: string;
+  marca: string;
+  modelo: string;
+  numeroSerie: string;
+  accesorios: string;
+  ubicacion: string;
   reporteProblema: string;
   diagnosticoObservaciones: string;
+  nivelDificultad: NivelDificultad;
   tecnicoAsignado: string;
+  tecnicos: string[];
+  estadoActual: EstadoOrden;
+  /** Estado tal como venía en el Excel, sin normalizar. */
+  estadoOriginal: string;
   items: ItemServicio[];
   totalBs: number;
+  costoServicio: number;
+  costoProducto: number;
+  anticipo: number;
+  totalCobrado: number;
+  garantiaMeses: number | null;
+  garantiaRealizada: boolean;
   checklistQa: ChecklistQa;
   historialEstados: HistorialEstado[];
   notasSeguimiento: NotaSeguimiento[];
@@ -114,6 +135,10 @@ export interface OrdenServicio {
   solucionProblema: SolucionProblema;
   /** Uso interno: no se envía al cliente ni se imprime en la boleta. */
   sugerencias: Sugerencia[];
+  /** Trazabilidad cuando el registro vino de un Excel. */
+  origen?: ImportMetadata;
+  requiereRevision: boolean;
+  motivosRevision: string[];
 }
 
 /** Datos mínimos que pide el mostrador al crear una orden. */
@@ -126,9 +151,16 @@ export interface NuevaOrdenInput {
   clienteCelular: string;
   equipoTipo: EquipoTipo;
   equipoDetalle: string;
+  marca?: string;
+  modelo?: string;
+  numeroSerie?: string;
+  accesorios?: string;
+  ubicacion?: string;
   reporteProblema: string;
+  nivelDificultad?: NivelDificultad;
   diagnosticoObservaciones?: string;
   tecnicoAsignado?: string;
+  tecnicos?: string[];
   usuarioId?: string;
   items?: ItemServicio[];
 }
@@ -143,11 +175,24 @@ export type CambiosOrden = Partial<
     | "clienteCelular"
     | "equipoTipo"
     | "equipoDetalle"
+    | "marca"
+    | "modelo"
+    | "numeroSerie"
+    | "accesorios"
+    | "ubicacion"
     | "reporteProblema"
     | "diagnosticoObservaciones"
+    | "nivelDificultad"
     | "tecnicoAsignado"
+    | "tecnicos"
     | "fechaEntregaEstimada"
     | "fechaEntregaReal"
+    | "garantiaMeses"
+    | "garantiaRealizada"
+    | "costoServicio"
+    | "costoProducto"
+    | "anticipo"
+    | "totalCobrado"
   >
 >;
 
@@ -156,6 +201,34 @@ export function generarId(): string {
     return crypto.randomUUID();
   }
   return `cmp-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+/** Celular boliviano a formato 591XXXXXXXX (sin + ni espacios). */
+export function normalizarCelularBolivia(celular: string): string {
+  const digitos = celular.replace(/\D/g, "");
+  if (!digitos) return "";
+  if (digitos.startsWith("591") && digitos.length > 8) return digitos;
+  return `591${digitos.replace(/^0+/, "")}`;
+}
+
+/** Identificador estable de cliente: prioriza celular; si no hay, el nombre. */
+export function generarClienteId(celular: string, nombre: string): string {
+  const numero = normalizarCelularBolivia(celular);
+  if (numero.length >= 11) return `cli-${numero}`;
+  const slug = nombre
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `cli-${slug || "sin-nombre"}`;
+}
+
+/** Saldo pendiente = total de la orden - anticipo - cobrado. */
+export function calcularSaldo(orden: OrdenServicio): number {
+  return Math.round((orden.totalBs - orden.anticipo - orden.totalCobrado) * 100) / 100;
 }
 
 export function crearChecklistQaVacio(): ChecklistQa {
@@ -238,6 +311,9 @@ export function contarChecklist(checklist: ChecklistQa): number {
 export function crearOrdenServicio(input: NuevaOrdenInput): OrdenServicio {
   const fechaRecepcion = input.fechaRecepcion ?? new Date().toISOString();
   const items = input.items ?? [];
+  const clienteNombre = input.clienteNombre.trim();
+  const clienteCelular = input.clienteCelular.trim();
+  const tecnicos = input.tecnicos ?? (input.tecnicoAsignado ? [input.tecnicoAsignado] : []);
 
   return {
     id: generarId(),
@@ -245,15 +321,33 @@ export function crearOrdenServicio(input: NuevaOrdenInput): OrdenServicio {
     sucursal: input.sucursal?.trim() || "CENTRAL",
     fechaRecepcion,
     fechaEntregaEstimada: input.fechaEntregaEstimada,
-    clienteNombre: input.clienteNombre.trim(),
-    clienteCelular: input.clienteCelular.trim(),
+    clienteId: generarClienteId(clienteCelular, clienteNombre),
+    clienteNombre,
+    clienteCelular,
+    clienteCelularOriginal: clienteCelular,
+    clienteCelularNormalizado: normalizarCelularBolivia(clienteCelular),
     equipoTipo: input.equipoTipo,
     equipoDetalle: input.equipoDetalle.trim(),
+    marca: input.marca?.trim() ?? "",
+    modelo: input.modelo?.trim() ?? "",
+    numeroSerie: input.numeroSerie?.trim() ?? "",
+    accesorios: input.accesorios?.trim() ?? "",
+    ubicacion: input.ubicacion?.trim() ?? "",
     reporteProblema: input.reporteProblema.trim(),
     diagnosticoObservaciones: input.diagnosticoObservaciones?.trim() ?? "",
-    tecnicoAsignado: input.tecnicoAsignado?.trim() ?? "",
+    nivelDificultad: input.nivelDificultad ?? "",
+    tecnicoAsignado: input.tecnicoAsignado?.trim() ?? tecnicos[0] ?? "",
+    tecnicos,
+    estadoActual: "RECIBIDO",
+    estadoOriginal: "RECIBIDO",
     items,
     totalBs: calcularTotalBs(items),
+    costoServicio: 0,
+    costoProducto: 0,
+    anticipo: 0,
+    totalCobrado: 0,
+    garantiaMeses: null,
+    garantiaRealizada: false,
     checklistQa: crearChecklistQaVacio(),
     historialEstados: [
       {
@@ -265,6 +359,8 @@ export function crearOrdenServicio(input: NuevaOrdenInput): OrdenServicio {
     notasSeguimiento: [],
     solucionProblema: crearSolucionProblemaVacia(),
     sugerencias: [],
+    requiereRevision: false,
+    motivosRevision: [],
   };
 }
 

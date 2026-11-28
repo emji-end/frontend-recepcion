@@ -57,3 +57,12 @@ export function puedeVerAreaTecnica(rol: RolUsuario): boolean {
 export function esPersonalInterno(rol: RolUsuario): boolean {
   return puedeVerAreaTecnica(rol);
 }
+
+/** Solo el encargado puede importar Excel y administrar catálogos. */
+export function puedeImportar(rol: RolUsuario): boolean {
+  return rol === "ENCARGADO";
+}
+
+export function puedeAdministrarCatalogo(rol: RolUsuario): boolean {
+  return rol === "ENCARGADO";
+}

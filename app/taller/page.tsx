@@ -21,7 +21,7 @@ import { cn } from "@/components/ui/utils";
 import type { OrdenServicio } from "@/core/domain/orden";
 import { META_ROL, puedeVerAreaTecnica, type RolUsuario } from "@/core/domain/usuario";
 import { EVENTO_ORDENES, ordenRepository } from "@/core/repositories/local-orden.repository";
-import { estadoActualDe, formatearFechaHora } from "@/core/utils/tiempos";
+import { esOrdenActiva, estadoActualDe, formatearFechaHora } from "@/core/utils/tiempos";
 import { SolucionProblema } from "@/modules/solucion/components/solucion-problema";
 import { SugerenciasObservaciones } from "@/modules/sugerencias/components/sugerencias-observaciones";
 import { useRol } from "@/modules/taller/hooks/use-rol";
@@ -45,7 +45,7 @@ export default function AreaTecnicaPage() {
     setCargando(false);
     setSeleccionadaId((actual) => {
       if (actual && lista.some((orden) => orden.id === actual)) return actual;
-      const activa = lista.find((orden) => estadoActualDe(orden) !== "ENTREGADO");
+      const activa = lista.find(esOrdenActiva);
       return activa?.id ?? lista[0]?.id ?? null;
     });
   }, []);
@@ -66,7 +66,7 @@ export default function AreaTecnicaPage() {
     return <AccesoRestringido rol={rol} />;
   }
 
-  const activas = ordenes.filter((orden) => estadoActualDe(orden) !== "ENTREGADO");
+  const activas = ordenes.filter(esOrdenActiva);
   const conSolucion = ordenes.filter(
     (orden) =>
       Boolean(orden.solucionProblema.trabajoRealizado.trim()) ||
