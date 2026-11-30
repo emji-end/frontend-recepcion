@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Plus, RefreshCw, Users, Wrench } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Loader2, Plus, RefreshCw, Timer, Users, Wrench } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,11 @@ import { Select } from "@/components/ui/select";
 import type { OrdenServicio } from "@/core/domain/orden";
 import type { NivelTecnico, RendimientoTecnico, Tecnico } from "@/core/domain/tecnico";
 import { normalizarNombreTecnico } from "@/core/domain/tecnico";
-import { META_ROL, puedeAdministrarCatalogo } from "@/core/domain/usuario";
+import {
+  META_ROL,
+  puedeAdministrarCatalogo,
+  puedeVerAreaTecnica,
+} from "@/core/domain/usuario";
 import { EVENTO_ORDENES, ordenRepository } from "@/core/repositories/local-orden.repository";
 import { tecnicoRepository } from "@/core/repositories/local-tecnico.repository";
 import { estadoActualDe, esOrdenActiva } from "@/core/utils/tiempos";
@@ -79,6 +84,21 @@ export default function TecnicosPage() {
     });
   }, [tecnicos, ordenes]);
 
+  const resumenTiempos = useMemo(() => {
+    const activos = rendimiento.reduce((total, fila) => total + fila.activos, 0);
+    const entregados = rendimiento.reduce((total, fila) => total + fila.entregados, 0);
+    const promedios = rendimiento
+      .map((fila) => fila.promedioDias)
+      .filter((valor): valor is number => valor !== null);
+    return {
+      activos,
+      entregados,
+      promedio: promedios.length
+        ? promedios.reduce((total, valor) => total + valor, 0) / promedios.length
+        : null,
+    };
+  }, [rendimiento]);
+
   async function agregar(): Promise<void> {
     if (!nuevo.nombre.trim()) {
       setError("Escriba el nombre del técnico.");
@@ -118,20 +138,58 @@ export default function TecnicosPage() {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-zinc-50">
             <Users className="size-5 text-emerald-400" aria-hidden />
-            Técnicos
+            Técnicos y tiempos
           </h1>
           <p className="text-xs text-zinc-500">
-            Maestro del taller y rendimiento calculado desde las órdenes. Los nombres se comparan
-            sin distinguir mayúsculas ni acentos.
+            Maestro del taller, carga activa y rendimiento calculado desde las órdenes. Los nombres
+            se comparan sin distinguir mayúsculas ni acentos.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="neutral">Modo: {META_ROL[rol].etiqueta}</Badge>
+          {puedeVerAreaTecnica(rol) ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/taller">
+                Área técnica
+                <ArrowRight aria-hidden />
+              </Link>
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={() => void sincronizarNombres()} disabled={sincronizando}>
             {sincronizando ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
             Sincronizar nombres
           </Button>
         </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="p-4">
+          <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Técnicos</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-zinc-50">{tecnicos.length}</p>
+          <p className="text-[11px] text-zinc-500">En el maestro del taller</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Órdenes activas</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-400">
+            {resumenTiempos.activos}
+          </p>
+          <p className="text-[11px] text-zinc-500">Asignadas y en taller</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Promedio de entrega</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-zinc-50">
+            {resumenTiempos.promedio === null ? "—" : `${resumenTiempos.promedio.toFixed(1)} d`}
+          </p>
+          <p className="text-[11px] text-zinc-500">Recepción → entrega real</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Entregados</p>
+          <p className="mt-1 flex items-center gap-1.5 text-2xl font-bold tabular-nums text-zinc-50">
+            <Timer className="size-4 text-zinc-500" aria-hidden />
+            {resumenTiempos.entregados}
+          </p>
+          <p className="text-[11px] text-zinc-500">Órdenes cerradas</p>
+        </Card>
       </div>
 
       {administra ? (

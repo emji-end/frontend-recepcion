@@ -1,5 +1,12 @@
 # Informe de integración — COMPMASTER
 
+> **Nota de evolución (29/11/2026):** este informe documenta la integración
+> histórica de los Excel y el estado anterior. La refactorización posterior
+> incorporó maestro de clientes, tipos de equipo dinámicos, mano de obra por
+> ítem, edición trazable, sidebar y pestañas; ver
+> [`REFACTOR-2026-11.md`](./REFACTOR-2026-11.md) y
+> [`ESQUEMA-SUPABASE.sql`](./ESQUEMA-SUPABASE.sql).
+
 Fecha: 28/11/2026
 Proyecto: `frontend-recepcion` (Next.js 16, TypeScript, localStorage).
 

@@ -9,11 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { META_ROL } from "@/core/domain/usuario";
 import type { OrdenServicio } from "@/core/domain/orden";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
 import { formatearFechaHora } from "@/core/utils/tiempos";
-import { useRol } from "@/modules/taller/hooks/use-rol";
+import { useUsuario } from "@/modules/taller/hooks/use-rol";
 
 interface SolucionProblemaProps {
   orden: OrdenServicio;
@@ -25,7 +24,7 @@ interface SolucionProblemaProps {
  * No se incluye en mensajes de WhatsApp ni en documentos para el cliente.
  */
 export function SolucionProblema({ orden, onActualizada }: SolucionProblemaProps) {
-  const rol = useRol();
+  const usuario = useUsuario();
   const [causaRaiz, setCausaRaiz] = useState(orden.solucionProblema.causaRaiz);
   const [trabajoRealizado, setTrabajoRealizado] = useState(
     orden.solucionProblema.trabajoRealizado,
@@ -54,7 +53,7 @@ export function SolucionProblema({ orden, onActualizada }: SolucionProblemaProps
           actualizadoEn: orden.solucionProblema.actualizadoEn,
           actualizadoPor: orden.solucionProblema.actualizadoPor,
         },
-        META_ROL[rol].etiqueta,
+        usuario.id,
       );
       onActualizada(actualizada);
       setAviso("Solución guardada en el registro interno.");

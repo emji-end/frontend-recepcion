@@ -8,6 +8,8 @@ import type { PedidoComponente } from "../../../core/domain/pedido";
 import type { TarifaItem } from "../../../core/domain/tarifario";
 import type { Tecnico } from "../../../core/domain/tecnico";
 import { nuevoId } from "../../../core/repositories/almacen";
+import { crearCliente } from "../../../core/domain/cliente";
+import { clienteRepository } from "../../../core/repositories/local-cliente.repository";
 import { importacionRepository } from "../../../core/repositories/local-importacion.repository";
 import { ordenRepository } from "../../../core/repositories/local-orden.repository";
 import { pedidoRepository } from "../../../core/repositories/local-pedido.repository";
@@ -166,6 +168,17 @@ export async function aplicarImportacion(
   if (opciones.ordenes && plan.ordenesNuevas.length > 0) {
     const resultado = await ordenRepository.saveMany(plan.ordenesNuevas);
     ordenesImportadas = resultado.creadas;
+    // El maestro de clientes se alimenta en un solo lote con las órdenes importadas.
+    await clienteRepository.guardarMuchos(
+      plan.ordenesNuevas.map((orden) =>
+        crearCliente({
+          id: orden.clienteId,
+          nombre: orden.clienteNombre,
+          celular: orden.clienteCelular || orden.clienteCelularOriginal,
+          creadoEn: orden.fechaRecepcion,
+        }),
+      ),
+    );
   }
 
   if (opciones.tarifas && plan.tarifasNuevas.length > 0) {

@@ -1,8 +1,10 @@
 import { META_ESTADO } from "../domain/estados";
 import {
   calcularPendienteBs,
+  calcularTotalesCotizacion,
   calcularTotalBs,
-  ETIQUETA_EQUIPO,
+  desglosarItem,
+  etiquetaEquipoDe,
   ETIQUETA_ITEM,
   formatearBs,
   type OrdenServicio,
@@ -45,7 +47,7 @@ function encabezado(): string {
 }
 
 function detalleEquipo(orden: OrdenServicio): string {
-  const tipo = ETIQUETA_EQUIPO[orden.equipoTipo];
+  const tipo = etiquetaEquipoDe(orden);
   return orden.equipoDetalle ? `${tipo} — ${orden.equipoDetalle}` : tipo;
 }
 
@@ -82,7 +84,7 @@ export function mensajeEstadoOrden(orden: OrdenServicio): string {
     lineas.push(`🩺 Diagnóstico: ${orden.diagnosticoObservaciones.trim()}`);
   }
 
-  const total = calcularTotalBs(orden.items);
+  const total = calcularTotalBs(orden.items) || orden.totalBs;
   if (total > 0) {
     lineas.push(`💰 Total aprobado: *${formatearBs(total)}*`);
   }
@@ -94,6 +96,7 @@ export function mensajeEstadoOrden(orden: OrdenServicio): string {
 export function mensajeCotizacion(orden: OrdenServicio): string {
   const total = calcularTotalBs(orden.items);
   const pendiente = calcularPendienteBs(orden.items);
+  const totales = calcularTotalesCotizacion(orden.items);
   const lineas = [
     encabezado(),
     "",
@@ -111,13 +114,32 @@ export function mensajeCotizacion(orden: OrdenServicio): string {
     lineas.push("", "🧾 *Detalle de la cotización:*");
     for (const item of orden.items) {
       const marca = item.aprobado ? "✅" : "•";
+      const desglose = desglosarItem(item);
+      const detalleManoObra =
+        desglose.manoObraBs > 0
+          ? ` (mano de obra ${formatearBs(desglose.manoObraBs)} + insumo ${formatearBs(
+              desglose.insumoBs,
+            )})`
+          : "";
       lineas.push(
-        `${marca} ${ETIQUETA_ITEM[item.tipo]}: ${item.descripcion} — ${formatearBs(item.precioBs)}`,
+        `${marca} ${ETIQUETA_ITEM[item.tipo]}: ${item.descripcion} — ${formatearBs(
+          item.precioBs,
+        )}${detalleManoObra}`,
       );
     }
   }
 
   lineas.push("", `💰 *Total aprobado: ${formatearBs(total)}*`);
+  if (totales.manoObraAprobada > 0) {
+    lineas.push(
+      `🔧 Mano de obra: ${formatearBs(totales.manoObraAprobada)} · Insumos: ${formatearBs(
+        totales.insumosAprobados,
+      )}`,
+    );
+  }
+  if (totales.ventasAdicionales > 0) {
+    lineas.push(`🛒 Ventas adicionales incluidas: ${formatearBs(totales.ventasAdicionales)}`);
+  }
   if (pendiente > 0) {
     lineas.push(`⏳ Por aprobar: ${formatearBs(pendiente)}`);
   }

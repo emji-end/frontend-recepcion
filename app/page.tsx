@@ -24,15 +24,14 @@ import { cn } from "@/components/ui/utils";
 import { FLUJO_ESTADOS, META_ESTADO, type EstadoOrden } from "@/core/domain/estados";
 import {
   calcularSaldo,
-  ETIQUETA_EQUIPO,
   formatearBs,
-  type EquipoTipo,
   type OrdenServicio,
 } from "@/core/domain/orden";
 import { EVENTO_ORDENES, ordenRepository } from "@/core/repositories/local-orden.repository";
 import {
   calcularAlertaTiempo,
   estadoActualDe,
+  esEditadaRecientemente,
   esOrdenActiva,
   formatearFecha,
 } from "@/core/utils/tiempos";
@@ -54,12 +53,117 @@ const FILTROS_VACIOS: Filtros = {
   hasta: "",
 };
 
+type OrdenTablero = "RECIENTES" | "ANTIGUAS" | "EDITADAS" | "ENTREGA" | "TOTAL";
+
+function fechaMs(valor?: string): number {
+  if (!valor) return 0;
+  const ms = new Date(valor).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/** Última actividad: edición, registro en sistema o recepción. */
+function fechaActividad(orden: OrdenServicio): number {
+  const recepcion = fechaMs(orden.fechaRecepcion);
+  // Los registros importados conservan su fecha histórica de recepción; no se
+  // deben saltar al inicio solo porque se importaron hoy.
+  const base = orden.origen ? recepcion : Math.max(fechaMs(orden.creadoEn), recepcion);
+  return Math.max(fechaMs(orden.actualizadoEn), base);
+}
+
+/** Registros incompletos (sin cliente o sin N° de servicio) van siempre al final. */
+function registroIncompleto(orden: OrdenServicio): boolean {
+  const numero = orden.numeroServicio.trim();
+  const nombre = orden.clienteNombre.trim().toLowerCase();
+  const sinNombre =
+    !nombre || nombre === "-" || nombre === "—" || nombre.startsWith("sin nombre");
+  const sinNumero =
+    !numero ||
+    numero === "-" ||
+    numero === "—" ||
+    /^s\s*\/?\s*t\b/i.test(numero);
+  return sinNombre || sinNumero;
+}
+
+function ordenarOrdenes(
+  ordenes: readonly OrdenServicio[],
+  criterio: OrdenTablero,
+): OrdenServicio[] {
+  return [...ordenes].sort((a, b) => {
+    const incompletoA = registroIncompleto(a);
+    const incompletoB = registroIncompleto(b);
+    if (incompletoA !== incompletoB) return incompletoA ? 1 : -1;
+
+    if (criterio === "RECIENTES") {
+      // Primero lo editado en las últimas 24 h; luego la actividad más reciente.
+      const editadaA = esEditadaRecientemente(a);
+      const editadaB = esEditadaRecientemente(b);
+      if (editadaA !== editadaB) return editadaA ? -1 : 1;
+      if (editadaA && editadaB) {
+        return fechaMs(b.actualizadoEn) - fechaMs(a.actualizadoEn);
+      }
+      return fechaActividad(b) - fechaActividad(a);
+    }
+
+    if (criterio === "ANTIGUAS") {
+      const fechaA = fechaMs(a.fechaRecepcion);
+      const fechaB = fechaMs(b.fechaRecepcion);
+      if (fechaA === 0 && fechaB !== 0) return 1;
+      if (fechaB === 0 && fechaA !== 0) return -1;
+      return fechaA - fechaB;
+    }
+
+    if (criterio === "EDITADAS") {
+      return (
+        fechaMs(b.actualizadoEn) - fechaMs(a.actualizadoEn) ||
+        fechaActividad(b) - fechaActividad(a)
+      );
+    }
+
+    if (criterio === "ENTREGA") {
+      const fechaA = a.fechaEntregaEstimada
+        ? fechaMs(a.fechaEntregaEstimada)
+        : Number.POSITIVE_INFINITY;
+      const fechaB = b.fechaEntregaEstimada
+        ? fechaMs(b.fechaEntregaEstimada)
+        : Number.POSITIVE_INFINITY;
+      return fechaA - fechaB;
+    }
+
+    return b.totalBs - a.totalBs || fechaActividad(b) - fechaActividad(a);
+  });
+}
+
+function rangoFechas(ordenes: readonly OrdenServicio[]): { desde?: string; hasta?: string } {
+  let minimo = Number.POSITIVE_INFINITY;
+  let maximo = Number.NEGATIVE_INFINITY;
+  for (const orden of ordenes) {
+    const valor = new Date(orden.fechaRecepcion).getTime();
+    if (!Number.isFinite(valor)) continue;
+    minimo = Math.min(minimo, valor);
+    maximo = Math.max(maximo, valor);
+  }
+  if (!Number.isFinite(minimo) || !Number.isFinite(maximo)) return {};
+  return {
+    desde: new Date(minimo).toISOString(),
+    hasta: new Date(maximo).toISOString(),
+  };
+}
+
+const ETIQUETA_CRITERIO: Record<OrdenTablero, string> = {
+  RECIENTES: "editados y nuevos primero",
+  ANTIGUAS: "registro más antiguo primero",
+  EDITADAS: "última edición primero",
+  ENTREGA: "entrega estimada más próxima",
+  TOTAL: "mayor total primero",
+};
+
 export default function TableroPage() {
   const [ordenes, setOrdenes] = useState<OrdenServicio[]>([]);
   const [cargando, setCargando] = useState(true);
   const [actualizando, setActualizando] = useState(false);
   const [fechaHoy, setFechaHoy] = useState("");
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_VACIOS);
+  const [criterio, setCriterio] = useState<OrdenTablero>("RECIENTES");
 
   const cargar = useCallback(async (mostrarCarga = false): Promise<void> => {
     if (mostrarCarga) setActualizando(true);
@@ -112,6 +216,18 @@ export default function TableroPage() {
     return [...nombres].sort((a, b) => a.localeCompare(b));
   }, [ordenes]);
 
+  const tiposEquipo = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const orden of ordenes) {
+      if (!mapa.has(orden.equipoTipo)) {
+        mapa.set(orden.equipoTipo, orden.equipoTipoEtiqueta || orden.equipoTipo);
+      }
+    }
+    return [...mapa.entries()]
+      .map(([id, etiqueta]) => ({ id, etiqueta }))
+      .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
+  }, [ordenes]);
+
   const filtradas = useMemo(() => {
     return ordenes.filter((orden) => {
       if (filtros.sucursal !== "TODAS" && orden.sucursal !== filtros.sucursal) return false;
@@ -130,6 +246,9 @@ export default function TableroPage() {
     });
   }, [ordenes, filtros]);
 
+  /** El tablero muestra por defecto el registro más reciente primero. */
+  const ordenadas = useMemo(() => ordenarOrdenes(filtradas, criterio), [filtradas, criterio]);
+
   const resumen = useMemo(() => {
     const activas = filtradas.filter(esOrdenActiva);
     const porEstado = new Map<EstadoOrden, number>();
@@ -144,9 +263,17 @@ export default function TableroPage() {
       porSucursal.set(orden.sucursal, (porSucursal.get(orden.sucursal) ?? 0) + 1);
     }
 
-    const porEquipo = new Map<EquipoTipo, number>();
+    const porEquipo = new Map<string, { etiqueta: string; total: number }>();
     for (const orden of filtradas) {
-      porEquipo.set(orden.equipoTipo, (porEquipo.get(orden.equipoTipo) ?? 0) + 1);
+      const actual = porEquipo.get(orden.equipoTipo);
+      if (actual) {
+        actual.total += 1;
+      } else {
+        porEquipo.set(orden.equipoTipo, {
+          etiqueta: orden.equipoTipoEtiqueta || orden.equipoTipo,
+          total: 1,
+        });
+      }
     }
 
     const porTecnico = new Map<string, number>();
@@ -163,12 +290,13 @@ export default function TableroPage() {
       listos: porEstado.get("LISTO_PARA_ENTREGAR") ?? 0,
       retrasadas: activas.filter((orden) => calcularAlertaTiempo(orden) === "retrasado").length,
       sinSolucion: porEstado.get("SIN_SOLUCION") ?? 0,
+      editadas: filtradas.filter((orden) => esEditadaRecientemente(orden)).length,
       ingresos: filtradas.reduce((total, orden) => total + orden.totalBs, 0),
       cobrado: filtradas.reduce((total, orden) => total + orden.totalCobrado, 0),
       saldo: filtradas.reduce((total, orden) => total + Math.max(0, calcularSaldo(orden)), 0),
       porEstado,
       porSucursal: [...porSucursal.entries()].sort((a, b) => b[1] - a[1]),
-      porEquipo: [...porEquipo.entries()].sort((a, b) => b[1] - a[1]),
+      porEquipo: [...porEquipo.values()].sort((a, b) => b.total - a.total),
       topTecnicos: [...porTecnico.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5),
     };
   }, [filtradas]);
@@ -179,6 +307,7 @@ export default function TableroPage() {
     filtros.tipoEquipo !== "TODOS" ||
     Boolean(filtros.desde) ||
     Boolean(filtros.hasta);
+  const rango = rangoFechas(filtradas);
 
   return (
     <div className="space-y-5">
@@ -257,9 +386,11 @@ export default function TableroPage() {
               onChange={(e) => setFiltros((f) => ({ ...f, tipoEquipo: e.target.value }))}
             >
               <option value="TODOS">Todos</option>
-              <option value="LAPTOP">Laptop</option>
-              <option value="PC">PC escritorio</option>
-              <option value="OTRO">Otro</option>
+              {tiposEquipo.map((tipo) => (
+                <option key={tipo.id} value={tipo.id}>
+                  {tipo.etiqueta}
+                </option>
+              ))}
             </Select>
           </div>
           <div>
@@ -286,6 +417,22 @@ export default function TableroPage() {
               className="w-[9.5rem]"
             />
           </div>
+          <div className="min-w-[11rem]">
+            <label htmlFor="f-orden" className="mb-1 block text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+              Orden
+            </label>
+            <Select
+              id="f-orden"
+              value={criterio}
+              onChange={(e) => setCriterio(e.target.value as OrdenTablero)}
+            >
+              <option value="RECIENTES">Actividad reciente (editados/nuevos)</option>
+              <option value="ANTIGUAS">Registro más antiguo</option>
+              <option value="EDITADAS">Última edición</option>
+              <option value="ENTREGA">Entrega estimada</option>
+              <option value="TOTAL">Mayor total</option>
+            </Select>
+          </div>
           {hayFiltros ? (
             <Button variant="ghost" size="sm" onClick={() => setFiltros(FILTROS_VACIOS)}>
               <FilterX aria-hidden /> Limpiar
@@ -295,6 +442,11 @@ export default function TableroPage() {
             {filtradas.length} de {ordenes.length} órdenes
           </p>
         </div>
+        <p className="mt-2 border-t border-zinc-800 pt-2 text-[10px] text-zinc-600">
+          <span className="text-zinc-500">Orden por actividad:</span> primero los editados en las
+          últimas 24 h y los registros nuevos; los registros sin nombre o sin N° de servicio quedan
+          siempre al final.
+        </p>
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -317,7 +469,9 @@ export default function TableroPage() {
             <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400">
               Servicios por estado
             </h2>
-            <span className="text-[10px] text-zinc-500">Filtros aplicados</span>
+            <span className="text-[10px] text-zinc-500">
+              Filtros aplicados · {resumen.editadas} editada(s) en 24 h
+            </span>
           </div>
           <ul className="space-y-2">
             {FLUJO_ESTADOS.map((estado) => {
@@ -369,10 +523,10 @@ export default function TableroPage() {
             Por tipo de equipo
           </h2>
           <ul className="space-y-1 text-xs text-zinc-400">
-            {resumen.porEquipo.map(([tipo, valor]) => (
-              <li key={tipo} className="flex justify-between">
-                <span>{ETIQUETA_EQUIPO[tipo]}</span>
-                <span className="tabular-nums text-zinc-300">{valor}</span>
+            {resumen.porEquipo.map((equipo) => (
+              <li key={equipo.etiqueta} className="flex justify-between">
+                <span>{equipo.etiqueta}</span>
+                <span className="tabular-nums text-zinc-300">{equipo.total}</span>
               </li>
             ))}
           </ul>
@@ -395,17 +549,17 @@ export default function TableroPage() {
         </Card>
       </div>
 
-      <div className="flex items-center justify-between text-xs text-zinc-500">
+      <div className="flex flex-col gap-1 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between">
         <p>
-          {formatearFecha(filtradas.at(-1)?.fechaRecepcion)} —{" "}
-          {formatearFecha(filtradas[0]?.fechaRecepcion)} · {filtradas.length} órdenes
+          {formatearFecha(rango.desde)} — {formatearFecha(rango.hasta)} · {filtradas.length}{" "}
+          órdenes · <span className="text-zinc-400">{ETIQUETA_CRITERIO[criterio]}</span>
         </p>
-        <Link href="/clientes" className="text-emerald-400 hover:text-emerald-300">
+        <Link href="/clientes" className="shrink-0 text-emerald-400 hover:text-emerald-300">
           Ver clientes →
         </Link>
       </div>
 
-      <OrdenesTable ordenes={filtradas} cargando={cargando} />
+      <OrdenesTable ordenes={ordenadas} cargando={cargando} />
     </div>
   );
 }

@@ -15,10 +15,9 @@ import {
   type OrdenServicio,
   type TipoSugerencia,
 } from "@/core/domain/orden";
-import { META_ROL } from "@/core/domain/usuario";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
 import { formatearFechaHora } from "@/core/utils/tiempos";
-import { useRol } from "@/modules/taller/hooks/use-rol";
+import { useUsuario } from "@/modules/taller/hooks/use-rol";
 
 interface SugerenciasObservacionesProps {
   orden: OrdenServicio;
@@ -30,7 +29,7 @@ interface SugerenciasObservacionesProps {
  * No se incluye en mensajes de WhatsApp ni en documentos para el cliente.
  */
 export function SugerenciasObservaciones({ orden, onActualizada }: SugerenciasObservacionesProps) {
-  const rol = useRol();
+  const usuario = useUsuario();
   const [tipo, setTipo] = useState<TipoSugerencia>("SUGERENCIA");
   const [texto, setTexto] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -54,7 +53,7 @@ export function SugerenciasObservaciones({ orden, onActualizada }: SugerenciasOb
       const actualizada = await ordenRepository.agregarSugerencia(
         orden.id,
         { tipo, texto },
-        META_ROL[rol].etiqueta,
+        usuario.id,
       );
       onActualizada(actualizada);
       setTexto("");

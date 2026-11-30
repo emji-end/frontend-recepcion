@@ -66,3 +66,30 @@ export function puedeImportar(rol: RolUsuario): boolean {
 export function puedeAdministrarCatalogo(rol: RolUsuario): boolean {
   return rol === "ENCARGADO";
 }
+
+/**
+ * Usuario del personal (tabla `usuarios`).
+ * En producción viene de la autenticación; aquí se ofrecen usuarios demo
+ * para poder registrar quién crea, edita o cambia el estado de una orden.
+ */
+export interface Usuario {
+  id: string;
+  nombre: string;
+  rol: RolUsuario;
+  activo: boolean;
+}
+
+export const USUARIOS_DEMO: readonly Usuario[] = [
+  { id: "usr-mostrador", nombre: "Mostrador Central", rol: "RECEPCION", activo: true },
+  { id: "usr-felix", nombre: "Félix (técnico)", rol: "TECNICO", activo: true },
+  { id: "usr-mateo", nombre: "Mateo (técnico)", rol: "TECNICO", activo: true },
+  { id: "usr-encargado", nombre: "Encargado de taller", rol: "ENCARGADO", activo: true },
+];
+
+export function usuarioPorId(id: string): Usuario {
+  return USUARIOS_DEMO.find((usuario) => usuario.id === id) ?? USUARIOS_DEMO[0];
+}
+
+export function primerUsuarioConRol(rol: RolUsuario): Usuario {
+  return USUARIOS_DEMO.find((usuario) => usuario.rol === rol) ?? USUARIOS_DEMO[0];
+}

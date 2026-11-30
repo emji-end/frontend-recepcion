@@ -1,9 +1,11 @@
 import * as XLSX from "xlsx";
 
 import type { EstadoOrden } from "../../../core/domain/estados";
+import { categoriaTipoEquipo, etiquetaTipoEquipo } from "../../../core/domain/equipo";
 import {
   calcularTotalBs,
   crearChecklistQaVacio,
+  crearItemServicio,
   generarClienteId,
   generarId,
   normalizarCelularBolivia,
@@ -227,6 +229,7 @@ function normalizarSucursal(valor: Celda): string {
 
 function normalizarEquipo(valor: Celda): EquipoTipo {
   const t = normalizarEncabezado(valor);
+  if (t.includes("impresora") || t.includes("printer")) return "IMPRESORA";
   if (t.includes("laptop") || t.includes("notebook")) return "LAPTOP";
   if (t.includes("pc") || t.includes("escritorio") || t.includes("aio")) return "PC";
   return "OTRO";
@@ -311,10 +314,11 @@ function parsearItemsReporte(valor: Celda): ItemServicio[] {
           : "REPARACION";
       return [
         {
-          id: generarId(),
-          tipo,
-          descripcion: match[2].trim(),
-          precioBs: 0,
+          ...crearItemServicio({
+            tipo,
+            descripcion: match[2].trim(),
+            precioBs: 0,
+          }),
           aprobado: match[3].toLowerCase() === "aprobado",
         },
       ];
@@ -377,6 +381,7 @@ function parsearOrdenesReporte(
       .map((t) => t.trim())
       .filter((t) => t && normalizarEncabezado(t) !== "sin asignar");
     const { marca, modelo } = separarMarcaModelo(detalle);
+    const equipoTipo = normalizarEquipo(fila[col.equipo]);
 
     const historial: HistorialEstado[] = [
       { estado: "RECIBIDO", fecha: fechaRecepcion ?? ctx.importadoEn, usuarioId: "importacion" },
@@ -395,6 +400,7 @@ function parsearOrdenesReporte(
       numeroServicio,
       sucursal: texto(fila[col.sucursal]) || "CENTRAL",
       fechaRecepcion: fechaRecepcion ?? ctx.importadoEn,
+      creadoEn: ctx.importadoEn,
       fechaEntregaEstimada,
       fechaEntregaReal,
       clienteId: generarClienteId(celular, cliente),
@@ -402,13 +408,21 @@ function parsearOrdenesReporte(
       clienteCelular: celular,
       clienteCelularOriginal: celular,
       clienteCelularNormalizado: normalizarCelularBolivia(celular),
-      equipoTipo: normalizarEquipo(fila[col.equipo]),
+      equipoTipo,
+      equipoTipoEtiqueta: etiquetaTipoEquipo(equipoTipo),
+      equipoCategoria: categoriaTipoEquipo(equipoTipo),
       equipoDetalle: detalle,
       marca,
       modelo,
       numeroSerie: "",
       accesorios: "",
       ubicacion: "",
+      ram: "",
+      procesador: "",
+      almacenamiento: "",
+      tipoImpresora: "",
+      estadoConsumible: "",
+      observacionesEquipo: "",
       reporteProblema: texto(fila[col.problema]),
       diagnosticoObservaciones: texto(fila[col.diagnostico]),
       nivelDificultad: "",
@@ -426,6 +440,7 @@ function parsearOrdenesReporte(
       garantiaRealizada: false,
       checklistQa: checklistDesdeTexto(fila[col.qa]),
       historialEstados: historial,
+      eventos: [],
       notasSeguimiento: texto(fila[col.notas])
         ? [
             {
@@ -534,6 +549,7 @@ function parsearHojaRegistro(
     const estadoInfo = normalizarEstado(fila[col.estado]);
     const detalle = texto(fila[col.marca]);
     const { marca, modelo } = separarMarcaModelo(detalle);
+    const equipoTipo = normalizarEquipo(fila[col.tipo]);
     const tecnicos = [col.tecnico1, col.tecnico2, col.tecnico3]
       .map((indice) => (indice >= 0 ? texto(fila[indice]) : ""))
       .filter((nombre) => nombre && nombre !== "—" && nombre !== "-");
@@ -617,6 +633,7 @@ function parsearHojaRegistro(
       numeroServicio,
       sucursal: normalizarSucursal(fila[col.sucursal]),
       fechaRecepcion: fechaRecepcion ?? ctx.importadoEn,
+      creadoEn: ctx.importadoEn,
       fechaEntregaEstimada: fechaEntrega,
       fechaEntregaReal,
       clienteId: generarClienteId(telefono, cliente),
@@ -624,13 +641,21 @@ function parsearHojaRegistro(
       clienteCelular: telefono,
       clienteCelularOriginal: texto(fila[col.telefono]),
       clienteCelularNormalizado: normalizarCelularBolivia(telefono),
-      equipoTipo: normalizarEquipo(fila[col.tipo]),
+      equipoTipo,
+      equipoTipoEtiqueta: etiquetaTipoEquipo(equipoTipo),
+      equipoCategoria: categoriaTipoEquipo(equipoTipo),
       equipoDetalle: detalle,
       marca,
       modelo,
       numeroSerie: "",
       accesorios: accesorios.join(", "),
       ubicacion: ubicacionPartes.join(" / "),
+      ram: "",
+      procesador: "",
+      almacenamiento: "",
+      tipoImpresora: "",
+      estadoConsumible: "",
+      observacionesEquipo: "",
       reporteProblema: texto(fila[col.problema]),
       diagnosticoObservaciones: diagnostico,
       nivelDificultad: ((): NivelDificultad => {
@@ -651,6 +676,7 @@ function parsearHojaRegistro(
       garantiaRealizada: booleano(fila[col.garantia]),
       checklistQa: crearChecklistQaVacio(),
       historialEstados: historial,
+      eventos: [],
       notasSeguimiento: notas,
       solucionProblema: { causaRaiz: "", trabajoRealizado: "", repuestosUsados: "" },
       sugerencias: [],

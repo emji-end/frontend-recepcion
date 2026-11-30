@@ -1,28 +1,71 @@
 "use client";
 
 import { useState } from "react";
-import { History, Loader2, MessageSquarePlus, Send, StickyNote } from "lucide-react";
+import {
+  Calculator,
+  CheckCircle2,
+  ClipboardCheck,
+  History,
+  Lightbulb,
+  Loader2,
+  MessageSquarePlus,
+  Pencil,
+  Send,
+  StickyNote,
+  Wrench,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/components/ui/utils";
 import { META_ESTADO } from "@/core/domain/estados";
-import type { OrdenServicio } from "@/core/domain/orden";
+import {
+  ETIQUETA_EVENTO,
+  type EventoOrden,
+  type OrdenServicio,
+  type TipoEventoOrden,
+} from "@/core/domain/orden";
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
 import { formatearFechaHora } from "@/core/utils/tiempos";
+import { useUsuario } from "@/modules/taller/hooks/use-rol";
 
 interface BitacoraNotasProps {
   orden: OrdenServicio;
   onActualizada: (orden: OrdenServicio) => void;
 }
 
+const ESTILO_EVENTO: Record<TipoEventoOrden, string> = {
+  CREACION: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
+  ESTADO: "border-sky-500/40 bg-sky-500/10 text-sky-300",
+  EDICION: "border-violet-500/40 bg-violet-500/10 text-violet-300",
+  COTIZACION: "border-amber-500/40 bg-amber-500/10 text-amber-300",
+  QA: "border-cyan-500/40 bg-cyan-500/10 text-cyan-300",
+  NOTA: "border-zinc-600/40 bg-zinc-700/20 text-zinc-300",
+  SOLUCION: "border-teal-500/40 bg-teal-500/10 text-teal-300",
+  SUGERENCIA: "border-orange-500/40 bg-orange-500/10 text-orange-300",
+};
+
+const ICONO_EVENTO: Record<TipoEventoOrden, LucideIcon> = {
+  CREACION: CheckCircle2,
+  ESTADO: History,
+  EDICION: Pencil,
+  COTIZACION: Calculator,
+  QA: ClipboardCheck,
+  NOTA: StickyNote,
+  SOLUCION: Wrench,
+  SUGERENCIA: Lightbulb,
+};
+
 export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
+  const usuario = useUsuario();
   const [texto, setTexto] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const historial = [...orden.historialEstados].reverse();
+  const eventos = [...orden.eventos].reverse();
   const notas = [...orden.notasSeguimiento].reverse();
 
   async function agregarNota(): Promise<void> {
@@ -32,7 +75,11 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
     setGuardando(true);
     setError(null);
     try {
-      const actualizada = await ordenRepository.agregarNotaSeguimiento(orden.id, limpia);
+      const actualizada = await ordenRepository.agregarNotaSeguimiento(
+        orden.id,
+        limpia,
+        usuario.id,
+      );
       onActualizada(actualizada);
       setTexto("");
     } catch (problema) {
@@ -47,43 +94,25 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
       <CardHeader>
         <CardTitle>
           <History className="size-4 text-emerald-400" aria-hidden />
-          Bitácora y seguimiento
+          Historial y seguimiento
         </CardTitle>
         <CardDescription>
-          Historial automático de estados y notas cortas del técnico.
+          Estados, ediciones, cotizaciones, QA y notas con fecha, hora y usuario.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-5">
         <section>
           <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
-            Cambios de estado
+            Historial de la orden ({eventos.length})
           </h3>
-          <ol className="relative space-y-3 border-l border-zinc-800 pl-4">
-            {historial.map((evento) => {
-              const meta = META_ESTADO[evento.estado];
-              return (
-                <li key={`${evento.estado}-${evento.fecha}`} className="relative">
-                  <span
-                    className={cn(
-                      "absolute -left-[1.35rem] top-1 size-2 rounded-full ring-4 ring-zinc-900",
-                      meta.punto,
-                    )}
-                    aria-hidden
-                  />
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className={cn("text-xs font-semibold", meta.texto)}>{meta.etiqueta}</span>
-                    <span className="text-[10px] text-zinc-500">
-                      {formatearFechaHora(evento.fecha)} · {evento.usuarioId}
-                    </span>
-                  </div>
-                  {evento.nota ? (
-                    <p className="mt-0.5 text-[11px] text-zinc-400">{evento.nota}</p>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
+          {eventos.length === 0 ? (
+            <p className="text-xs text-zinc-500">Sin eventos registrados.</p>
+          ) : (
+            <ol className="relative space-y-3 border-l border-zinc-800 pl-4">
+              {eventos.map((evento) => renderEvento(evento))}
+            </ol>
+          )}
         </section>
 
         <section>
@@ -139,9 +168,45 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
 
         <p className="flex items-center gap-1.5 text-[10px] text-zinc-600">
           <MessageSquarePlus className="size-3" aria-hidden />
-          Cada cambio de estado queda registrado con fecha y hora exactas.
+          Cada cambio queda registrado con fecha y hora exactas.
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+function renderEvento(evento: EventoOrden) {
+  const Icono = ICONO_EVENTO[evento.tipo];
+  const metaEstado = evento.estado ? META_ESTADO[evento.estado] : null;
+
+  return (
+    <li key={evento.id} className="relative">
+      <span
+        className={cn(
+          "absolute -left-[1.45rem] top-1 flex size-4 items-center justify-center rounded-full border ring-4 ring-zinc-900",
+          ESTILO_EVENTO[evento.tipo],
+        )}
+        aria-hidden
+      >
+        <Icono className="size-2.5" />
+      </span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <Badge className={ESTILO_EVENTO[evento.tipo]}>
+          {ETIQUETA_EVENTO[evento.tipo]}
+        </Badge>
+        <span className="text-xs font-semibold text-zinc-200">{evento.descripcion}</span>
+        {metaEstado ? (
+          <span className={cn("text-[10px] font-medium", metaEstado.texto)}>
+            {metaEstado.etiqueta}
+          </span>
+        ) : null}
+      </div>
+      <p className="mt-0.5 text-[10px] text-zinc-500">
+        {formatearFechaHora(evento.fecha)} · {evento.usuarioId}
+      </p>
+      {evento.detalle ? (
+        <p className="mt-0.5 text-[11px] text-zinc-400">{evento.detalle}</p>
+      ) : null}
+    </li>
   );
 }

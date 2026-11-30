@@ -172,3 +172,36 @@ export function aDatetimeLocal(fecha: Date): string {
 export function etiquetaEstado(estado: EstadoOrden): string {
   return META_ESTADO[estado].etiqueta;
 }
+
+/**
+ * Una orden se considera "editada recientemente" si sus datos se modificaron
+ * después de crearla y dentro de la ventana indicada (24 h por defecto).
+ * Los cambios de estado no cuentan: para eso está el historial de estados.
+ */
+export function esEditadaRecientemente(
+  orden: OrdenServicio,
+  ahora: number = Date.now(),
+  horas = 24,
+): boolean {
+  if (!orden.actualizadoEn) return false;
+  const editada = new Date(orden.actualizadoEn).getTime();
+  if (!Number.isFinite(editada)) return false;
+  if (ahora < editada) return false;
+  return ahora - editada <= horas * HORA;
+}
+
+/** Texto relativo de la última edición, p. ej. "Editado hace 2h 15m". */
+export function textoUltimaEdicion(
+  orden: OrdenServicio,
+  ahora: number = Date.now(),
+): string | null {
+  if (!orden.actualizadoEn) return null;
+  const editada = new Date(orden.actualizadoEn).getTime();
+  if (!Number.isFinite(editada)) return null;
+  return `Editado hace ${formatearDuracion(Math.max(0, ahora - editada))}`;
+}
+
+/** Eventos de edición registrados en el historial, del más reciente al más antiguo. */
+export function edicionesDeOrden(orden: OrdenServicio): number {
+  return orden.eventos.filter((evento) => evento.tipo === "EDICION").length;
+}

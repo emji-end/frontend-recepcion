@@ -1,24 +1,27 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ChevronRight, Clock, Search } from "lucide-react";
+import { AlertTriangle, ChevronRight, Clock, Pencil, Search } from "lucide-react";
 
 import { Badge, EstadoBadge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/components/ui/utils";
 import { FLUJO_ESTADOS, META_ESTADO, type EstadoOrden } from "@/core/domain/estados";
 import {
+  etiquetaEquipoDe,
   formatearBs,
-  ETIQUETA_EQUIPO,
   type OrdenServicio,
 } from "@/core/domain/orden";
 import {
   calcularTiempoEstado,
+  esEditadaRecientemente,
   estadoActualDe,
   formatearFecha,
+  formatearFechaHora,
   META_ALERTA,
 } from "@/core/utils/tiempos";
+import { useAhora } from "@/modules/seguimiento/hooks/use-reloj";
 
 interface OrdenesTableProps {
   ordenes: readonly OrdenServicio[];
@@ -27,46 +30,11 @@ interface OrdenesTableProps {
 
 type FiltroEstado = EstadoOrden | "TODOS";
 
-/**
- * Reloj compartido para recalcular tiempos cada minuto.
- * `useSyncExternalStore` evita leer `Date.now()` durante el prerender
- * (Next.js cacheComponents lo rechaza): el servidor siempre ve 0.
- */
-let relojActual = 0;
-const oyentesReloj = new Set<() => void>();
-let temporizadorReloj: ReturnType<typeof setInterval> | null = null;
-
-function suscribirReloj(oyente: () => void): () => void {
-  relojActual = Date.now();
-  oyentesReloj.add(oyente);
-  if (temporizadorReloj === null) {
-    temporizadorReloj = setInterval(() => {
-      relojActual = Date.now();
-      for (const notificar of oyentesReloj) notificar();
-    }, 60_000);
-  }
-  return () => {
-    oyentesReloj.delete(oyente);
-    if (oyentesReloj.size === 0 && temporizadorReloj !== null) {
-      clearInterval(temporizadorReloj);
-      temporizadorReloj = null;
-    }
-  };
-}
-
-function leerReloj(): number {
-  return relojActual;
-}
-
-function leerRelojEnServidor(): number {
-  return 0;
-}
-
 export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
   const [texto, setTexto] = useState("");
   const [filtro, setFiltro] = useState<FiltroEstado>("TODOS");
   const [limite, setLimite] = useState(150);
-  const ahora = useSyncExternalStore(suscribirReloj, leerReloj, leerRelojEnServidor);
+  const ahora = useAhora();
 
   const conteos = useMemo(() => {
     const mapa = new Map<EstadoOrden, number>();
@@ -173,6 +141,7 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
                   const estado = estadoActualDe(orden);
                   const tiempo = calcularTiempoEstado(orden, ahora);
                   const alerta = META_ALERTA[tiempo.alerta];
+                  const editada = esEditadaRecientemente(orden, ahora);
                   return (
                     <tr
                       key={orden.id}
@@ -192,13 +161,33 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
                           />
                         ) : null}
                         <p className="text-[10px] text-zinc-500">{formatearFecha(orden.fechaRecepcion)}</p>
+                        {datosIncompletos(orden) ? (
+                          <Badge
+                            variant="warning"
+                            className="mt-1 px-1.5 text-[9px]"
+                            title="Falta el nombre del cliente o el N° de servicio"
+                          >
+                            <AlertTriangle className="size-2.5" aria-hidden />
+                            Incompleto
+                          </Badge>
+                        ) : null}
+                        {editada ? (
+                          <Badge
+                            variant="info"
+                            className="mt-1 px-1.5 text-[9px]"
+                            title={`Última edición: ${formatearFechaHora(orden.actualizadoEn)}`}
+                          >
+                            <Pencil className="size-2.5" aria-hidden />
+                            Editado
+                          </Badge>
+                        ) : null}
                       </td>
                       <td className="px-3 py-2.5">
                         <p className="max-w-[16rem] truncate text-zinc-200">{orden.clienteNombre}</p>
                         <p className="text-[11px] text-zinc-500">{orden.clienteCelular}</p>
                       </td>
                       <td className="px-3 py-2.5">
-                        <p className="text-zinc-300">{ETIQUETA_EQUIPO[orden.equipoTipo]}</p>
+                        <p className="text-zinc-300">{etiquetaEquipoDe(orden)}</p>
                         <p className="max-w-[14rem] truncate text-[11px] text-zinc-500">
                           {orden.equipoDetalle || "—"}
                         </p>
@@ -261,8 +250,23 @@ export function OrdenesTable({ ordenes, cargando = false }: OrdenesTableProps) {
   );
 }
 
-function TabFiltro({
-  activo,
+/** Mismo criterio que el tablero: sin nombre o sin N° de servicio. */
+function datosIncompletos(orden: OrdenServicio): boolean {
+  const nombre = orden.clienteNombre.trim().toLowerCase();
+  const numero = orden.numeroServicio.trim();
+  return (
+    !nombre ||
+    nombre === "-" ||
+    nombre === "—" ||
+    nombre.startsWith("sin nombre") ||
+    !numero ||
+    numero === "-" ||
+    numero === "—" ||
+    /^s\s*\/?\s*t\b/i.test(numero)
+  );
+}
+
+function TabFiltro({  activo,
   onClick,
   etiqueta,
   cantidad,

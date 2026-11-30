@@ -5,6 +5,7 @@ import type {
   ItemServicio,
   NuevaOrdenInput,
   NuevaSugerencia,
+  OpcionesEdicion,
   OrdenServicio,
   SolucionProblema,
 } from "../domain/orden";
@@ -29,8 +30,11 @@ export interface OrdenRepository {
   saveMany(ordenes: OrdenServicio[]): Promise<{ creadas: number; actualizadas: number }>;
   /** Crea la orden y registra el estado RECIBIDO con fecha/hora exacta. */
   create(input: NuevaOrdenInput): Promise<OrdenServicio>;
-  /** Actualiza datos editables conservando id e historial. */
-  update(id: string, cambios: CambiosOrden): Promise<OrdenServicio>;
+  /**
+   * Actualiza datos editables conservando id e historial.
+   * Marca `actualizadoEn` y agrega un evento de tipo EDICION.
+   */
+  update(id: string, cambios: CambiosOrden, opciones?: OpcionesEdicion): Promise<OrdenServicio>;
   /**
    * Cambia el estado registrando automáticamente `historialEstados` con
    * `new Date().toISOString()` y actualizando `fechaDiagnostico` o
@@ -42,8 +46,16 @@ export interface OrdenRepository {
     usuarioId?: string,
     nota?: string,
   ): Promise<OrdenServicio>;
-  actualizarItems(id: string, items: ItemServicio[]): Promise<OrdenServicio>;
-  actualizarChecklist(id: string, checklist: ChecklistQa): Promise<OrdenServicio>;
+  actualizarItems(
+    id: string,
+    items: ItemServicio[],
+    opciones?: OpcionesEdicion,
+  ): Promise<OrdenServicio>;
+  actualizarChecklist(
+    id: string,
+    checklist: ChecklistQa,
+    opciones?: OpcionesEdicion,
+  ): Promise<OrdenServicio>;
   agregarNotaSeguimiento(id: string, texto: string, usuarioId?: string): Promise<OrdenServicio>;
   /** Módulo interno: registra la solución técnica (causa raíz, trabajo y repuestos). */
   actualizarSolucion(

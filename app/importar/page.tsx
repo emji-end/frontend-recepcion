@@ -243,7 +243,7 @@ export default function ImportarPage() {
 
             <div className="mt-4 grid gap-2 text-[11px] text-zinc-500 sm:grid-cols-2">
               <p>• Órdenes: conserva N° original, fechas, montos, técnico y estado de la fuente.</p>
-              <p>• Clientes: se derivan de las órdenes (celular normalizado + nombre).</p>
+              <p>• Clientes: se registran en el maestro al confirmar (celular normalizado + nombre).</p>
               <p>• Técnicos y tarifario: se cargan desde sus hojas.</p>
               <p>• Pedidos: se asocian al ticket solo si coincide exactamente.</p>
             </div>

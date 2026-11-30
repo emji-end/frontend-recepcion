@@ -6,15 +6,18 @@
 
 export const CLAVE_META = "compmaster_meta_v1";
 export const CLAVE_RESPALDO = "compmaster_respaldo_v1";
-export const VERSION_ESQUEMA = 2;
+export const VERSION_ESQUEMA = 3;
 
 export const CLAVES_APP = [
   "compmaster_ordenes_v1",
+  "compmaster_clientes_v1",
+  "compmaster_equipos_v1",
   "compmaster_tecnicos_v1",
   "compmaster_tarifario_v1",
   "compmaster_pedidos_v1",
   "compmaster_importaciones_v1",
   "compmaster_rol_v1",
+  "compmaster_usuario_v1",
   CLAVE_META,
 ] as const;
 

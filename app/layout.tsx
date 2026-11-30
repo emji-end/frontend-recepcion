@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
-import { Navbar } from "@/components/layout/navbar";
+import { AppShell } from "@/components/layout/app-shell";
 
 import "./globals.css";
 
@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "COMPMASTER | Control de Taller",
   description:
-    "Recepción, diagnóstico, seguimiento técnico y control de calidad para el taller COMPMASTER.",
+    "Recepción, diagnóstico, cotización, venta de servicios e insumos, control de tiempos y calidad para el taller COMPMASTER.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -28,8 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`dark ${geistSans.variable} ${geistMono.variable} h-full`}
     >
       <body className="min-h-full bg-zinc-950 text-zinc-100 antialiased">
-        <Navbar />
-        <main className="mx-auto w-full max-w-[1500px] px-4 pb-14 pt-24 lg:px-6">{children}</main>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

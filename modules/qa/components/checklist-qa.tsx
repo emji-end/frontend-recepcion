@@ -26,6 +26,7 @@ import {
 import { ordenRepository } from "@/core/repositories/local-orden.repository";
 import { estadoActualDe } from "@/core/utils/tiempos";
 import { generarEnlaceWhatsapp, mensajeListoParaEntrega } from "@/core/utils/whatsapp";
+import { useUsuario } from "@/modules/taller/hooks/use-rol";
 
 interface ChecklistQaProps {
   orden: OrdenServicio;
@@ -63,6 +64,7 @@ const PUNTOS: { clave: ClaveChecklist; titulo: string; detalle: string }[] = [
 ];
 
 export function ChecklistQa({ orden, onActualizada }: ChecklistQaProps) {
+  const usuario = useUsuario();
   const [checklist, setChecklist] = useState<ChecklistQa>(orden.checklistQa);
   const [observaciones, setObservaciones] = useState(orden.checklistQa.observacionesQa);
   const [guardando, setGuardando] = useState(false);
@@ -80,7 +82,10 @@ export function ChecklistQa({ orden, onActualizada }: ChecklistQaProps) {
     setGuardando(true);
     setError(null);
     try {
-      const actualizada = await ordenRepository.actualizarChecklist(orden.id, siguiente);
+      const actualizada = await ordenRepository.actualizarChecklist(orden.id, siguiente, {
+        usuarioId: usuario.id,
+        descripcion: "Checklist de calidad actualizado",
+      });
       onActualizada(actualizada);
     } catch (problema) {
       setError(problema instanceof Error ? problema.message : "No se pudo guardar el checklist.");
@@ -110,7 +115,7 @@ export function ChecklistQa({ orden, onActualizada }: ChecklistQaProps) {
       const actualizada = await ordenRepository.cambiarEstado(
         orden.id,
         "LISTO_PARA_ENTREGAR",
-        "tecnico",
+        usuario.id,
         "Checklist QA completo (5/5).",
       );
       onActualizada(actualizada);

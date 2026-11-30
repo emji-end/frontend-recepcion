@@ -1,23 +1,32 @@
-import { esEstadoOrden, type EstadoOrden } from "../domain/estados";
+import { esEstadoOrden, META_ESTADO, type EstadoOrden } from "../domain/estados";
+import { etiquetaTipoEquipo, esCategoriaEquipo, categoriaTipoEquipo } from "../domain/equipo";
 import {
+  calcularManoObraBs,
+  calcularTotalesCotizacion,
   calcularTotalBs,
   crearChecklistQaVacio,
   crearOrdenServicio,
   crearSugerencia,
+  desglosarItem,
+  esModoManoObra,
   generarClienteId,
   generarId,
   normalizarCelularBolivia,
   type CambiosOrden,
   type ChecklistQa,
+  type EventoOrden,
   type HistorialEstado,
   type ItemServicio,
+  type ModoManoObra,
   type NivelDificultad,
   type NuevaOrdenInput,
   type NuevaSugerencia,
   type NotaSeguimiento,
+  type OpcionesEdicion,
   type OrdenServicio,
   type SolucionProblema,
   type Sugerencia,
+  type TipoEventoOrden,
   type TipoItemServicio,
   type TipoSugerencia,
 } from "../domain/orden";
@@ -64,6 +73,14 @@ function booleano(valor: unknown): boolean {
   return valor === true;
 }
 
+function numero(valor: unknown, porDefecto = 0): number {
+  return typeof valor === "number" && Number.isFinite(valor) ? valor : porDefecto;
+}
+
+function esModo(valor: unknown): valor is ModoManoObra {
+  return esModoManoObra(valor);
+}
+
 function normalizarItems(valor: unknown): ItemServicio[] {
   if (!Array.isArray(valor)) return [];
   return valor.flatMap((crudo) => {
@@ -74,14 +91,24 @@ function normalizarItems(valor: unknown): ItemServicio[] {
       item.tipo === "PREVENTIVO" || item.tipo === "REPARACION" || item.tipo === "VENTA"
         ? item.tipo
         : "REPARACION";
+    const precioBs = Math.max(0, numero(item.precioBs));
+    const manoObraModo = esModo(item.manoObraModo) ? item.manoObraModo : "SIN_DESGLOSE";
+    const manoObraValor = Math.max(0, numero(item.manoObraValor));
+    // Compatibilidad: ítems antiguos sin desglose guardan todo como insumo.
+    const manoObraBs = calcularManoObraBs(precioBs, manoObraModo, manoObraValor);
     return [
       {
         id: item.id,
         tipo,
         descripcion: item.descripcion,
-        precioBs:
-          typeof item.precioBs === "number" && Number.isFinite(item.precioBs) ? item.precioBs : 0,
+        precioBs,
+        manoObraModo,
+        manoObraValor,
+        manoObraBs,
+        insumoBs: Math.round((precioBs - manoObraBs) * 100) / 100,
         aprobado: booleano(item.aprobado),
+        ventaAdicional:
+          item.ventaAdicional === undefined ? tipo === "VENTA" : booleano(item.ventaAdicional),
       },
     ];
   });
@@ -122,6 +149,72 @@ function normalizarHistorial(valor: unknown, fechaRecepcion: string): HistorialE
     return [{ estado: "RECIBIDO", fecha: fechaRecepcion, usuarioId: USUARIO_POR_DEFECTO }];
   }
   return eventos;
+}
+
+function esTipoEvento(valor: unknown): valor is TipoEventoOrden {
+  return (
+    valor === "CREACION" ||
+    valor === "ESTADO" ||
+    valor === "EDICION" ||
+    valor === "COTIZACION" ||
+    valor === "QA" ||
+    valor === "NOTA" ||
+    valor === "SOLUCION" ||
+    valor === "SUGERENCIA"
+  );
+}
+
+function normalizarEventos(
+  valor: unknown,
+  historial: readonly HistorialEstado[],
+  creadoEn: string,
+): EventoOrden[] {
+  const eventos: EventoOrden[] = Array.isArray(valor)
+    ? valor.flatMap((crudo) => {
+        if (!crudo || typeof crudo !== "object") return [];
+        const evento = crudo as Record<string, unknown>;
+        if (typeof evento.fecha !== "string" || !esTipoEvento(evento.tipo)) return [];
+        const estado = esEstadoOrden(evento.estado) ? evento.estado : undefined;
+        return [
+          {
+            id: typeof evento.id === "string" ? evento.id : generarId(),
+            tipo: evento.tipo,
+            fecha: evento.fecha,
+            usuarioId: texto(evento.usuarioId, USUARIO_POR_DEFECTO),
+            descripcion: texto(evento.descripcion, "Evento"),
+            detalle: typeof evento.detalle === "string" ? evento.detalle : undefined,
+            estado,
+          },
+        ];
+      })
+    : [];
+
+  if (eventos.length > 0) return eventos.sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+  // Órdenes antiguas: se reconstruye el evento inicial y los cambios de estado.
+  const reconstruidos: EventoOrden[] = [
+    {
+      id: generarId(),
+      tipo: "CREACION",
+      fecha: creadoEn,
+      usuarioId: historial[0]?.usuarioId ?? USUARIO_POR_DEFECTO,
+      descripcion: "Recepción registrada",
+      estado: "RECIBIDO",
+    },
+  ];
+  for (const cambio of historial) {
+    if (cambio.estado === "RECIBIDO") continue;
+    reconstruidos.push({
+      id: generarId(),
+      tipo: "ESTADO",
+      fecha: cambio.fecha,
+      usuarioId: cambio.usuarioId,
+      descripcion: `Estado: ${META_ESTADO[cambio.estado].etiqueta}`,
+      detalle: cambio.nota,
+      estado: cambio.estado,
+    });
+  }
+  return reconstruidos.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
 
 function normalizarNotas(valor: unknown): NotaSeguimiento[] {
@@ -177,10 +270,6 @@ function normalizarSugerencias(valor: unknown): Sugerencia[] {
   });
 }
 
-function numero(valor: unknown, porDefecto = 0): number {
-  return typeof valor === "number" && Number.isFinite(valor) ? valor : porDefecto;
-}
-
 function normalizarNivel(valor: unknown): NivelDificultad {
   return valor === "Básico" || valor === "Intermedio" || valor === "Avanzado" ? valor : "";
 }
@@ -218,6 +307,7 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
   if (typeof orden.id !== "string" || typeof orden.numeroServicio !== "string") return null;
 
   const fechaRecepcion = texto(orden.fechaRecepcion, new Date().toISOString());
+  const creadoEn = texto(orden.creadoEn) || fechaRecepcion;
   const items = normalizarItems(orden.items);
   const historialEstados = normalizarHistorial(orden.historialEstados, fechaRecepcion);
   const estadoActual = esEstadoOrden(orden.estadoActual)
@@ -228,12 +318,18 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
   const tecnicoAsignado = texto(orden.tecnicoAsignado);
   const totalDesdeItems = calcularTotalBs(items);
   const totalGuardado = numero(orden.totalBs);
+  const equipoTipo = texto(orden.equipoTipo) || "OTRO";
 
   return {
     id: orden.id,
     numeroServicio: orden.numeroServicio,
     sucursal: texto(orden.sucursal, "CENTRAL"),
     fechaRecepcion,
+    creadoEn,
+    actualizadoEn:
+      typeof orden.actualizadoEn === "string" ? orden.actualizadoEn : undefined,
+    actualizadoPor:
+      typeof orden.actualizadoPor === "string" ? orden.actualizadoPor : undefined,
     fechaDiagnostico:
       typeof orden.fechaDiagnostico === "string" ? orden.fechaDiagnostico : undefined,
     fechaEntregaEstimada:
@@ -245,16 +341,24 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
     clienteCelularOriginal: texto(orden.clienteCelularOriginal, clienteCelular),
     clienteCelularNormalizado:
       texto(orden.clienteCelularNormalizado) || normalizarCelularBolivia(clienteCelular),
-    equipoTipo:
-      orden.equipoTipo === "LAPTOP" || orden.equipoTipo === "PC" || orden.equipoTipo === "OTRO"
-        ? orden.equipoTipo
-        : "OTRO",
+    equipoTipo,
+    equipoTipoEtiqueta:
+      texto(orden.equipoTipoEtiqueta) || etiquetaTipoEquipo(equipoTipo),
+    equipoCategoria: esCategoriaEquipo(orden.equipoCategoria)
+      ? orden.equipoCategoria
+      : categoriaTipoEquipo(equipoTipo),
     equipoDetalle: texto(orden.equipoDetalle),
     marca: texto(orden.marca),
     modelo: texto(orden.modelo),
     numeroSerie: texto(orden.numeroSerie),
     accesorios: texto(orden.accesorios),
     ubicacion: texto(orden.ubicacion),
+    ram: texto(orden.ram),
+    procesador: texto(orden.procesador),
+    almacenamiento: texto(orden.almacenamiento),
+    tipoImpresora: texto(orden.tipoImpresora),
+    estadoConsumible: texto(orden.estadoConsumible),
+    observacionesEquipo: texto(orden.observacionesEquipo),
     reporteProblema: texto(orden.reporteProblema),
     diagnosticoObservaciones: texto(orden.diagnosticoObservaciones),
     nivelDificultad: normalizarNivel(orden.nivelDificultad),
@@ -275,6 +379,7 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
     garantiaRealizada: booleano(orden.garantiaRealizada),
     checklistQa: normalizarChecklist(orden.checklistQa),
     historialEstados,
+    eventos: normalizarEventos(orden.eventos, historialEstados, creadoEn),
     notasSeguimiento: normalizarNotas(orden.notasSeguimiento),
     solucionProblema: normalizarSolucion(orden.solucionProblema),
     sugerencias: normalizarSugerencias(orden.sugerencias),
@@ -287,13 +392,45 @@ export function normalizarOrden(crudo: unknown): OrdenServicio | null {
 }
 
 function ordenarPorFecha(ordenes: OrdenServicio[]): OrdenServicio[] {
-  return ordenes.sort(
-    (a, b) => new Date(b.fechaRecepcion).getTime() - new Date(a.fechaRecepcion).getTime(),
-  );
+  return ordenes.sort((a, b) => {
+    const diferencia =
+      new Date(b.fechaRecepcion).getTime() - new Date(a.fechaRecepcion).getTime();
+    if (diferencia !== 0) return diferencia;
+    return new Date(b.creadoEn).getTime() - new Date(a.creadoEn).getTime();
+  });
 }
 
 function estadoActualDe(orden: OrdenServicio): EstadoOrden {
   return orden.estadoActual ?? orden.historialEstados[orden.historialEstados.length - 1]?.estado ?? "RECIBIDO";
+}
+
+function eventoBase(
+  tipo: TipoEventoOrden,
+  descripcion: string,
+  usuarioId: string,
+  opciones?: { detalle?: string; estado?: EstadoOrden; fecha?: string },
+): EventoOrden {
+  return {
+    id: generarId(),
+    tipo,
+    fecha: opciones?.fecha ?? new Date().toISOString(),
+    usuarioId,
+    descripcion,
+    detalle: opciones?.detalle,
+    estado: opciones?.estado,
+  };
+}
+
+function conEvento(orden: OrdenServicio, evento: EventoOrden): OrdenServicio {
+  return { ...orden, eventos: [...orden.eventos, evento] };
+}
+
+function camposCambiados(actual: OrdenServicio, cambios: CambiosOrden): string[] {
+  const registro = actual as unknown as Record<string, unknown>;
+  const propuestos = cambios as Record<string, unknown>;
+  return Object.keys(cambios).filter(
+    (clave) => JSON.stringify(propuestos[clave]) !== JSON.stringify(registro[clave]),
+  );
 }
 
 export class LocalOrdenRepository implements OrdenRepository {
@@ -348,22 +485,53 @@ export class LocalOrdenRepository implements OrdenRepository {
     return orden;
   }
 
-  async update(id: string, cambios: CambiosOrden): Promise<OrdenServicio> {
+  async update(
+    id: string,
+    cambios: CambiosOrden,
+    opciones?: OpcionesEdicion,
+  ): Promise<OrdenServicio> {
     const ordenes = leerCrudo();
     const indice = ordenes.findIndex((orden) => orden.id === id);
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
 
     const actual = ordenes[indice];
-    const actualizada: OrdenServicio = {
-      ...actual,
-      ...cambios,
-      id: actual.id,
-      historialEstados: actual.historialEstados,
-      notasSeguimiento: actual.notasSeguimiento,
-      checklistQa: actual.checklistQa,
-      items: actual.items,
-      totalBs: actual.totalBs,
-    };
+    const cambiados = camposCambiados(actual, cambios);
+    if (cambiados.length === 0) return actual;
+
+    const combinada: OrdenServicio = { ...actual, ...cambios };
+    if (cambios.clienteCelular !== undefined) {
+      combinada.clienteCelularOriginal = cambios.clienteCelular;
+      combinada.clienteCelularNormalizado = normalizarCelularBolivia(cambios.clienteCelular);
+    }
+    if (cambios.equipoTipo !== undefined) {
+      combinada.equipoTipoEtiqueta =
+        cambios.equipoTipoEtiqueta?.trim() || etiquetaTipoEquipo(cambios.equipoTipo);
+      combinada.equipoCategoria = esCategoriaEquipo(cambios.equipoCategoria)
+        ? cambios.equipoCategoria
+        : categoriaTipoEquipo(cambios.equipoTipo);
+    }
+
+    const ahora = new Date().toISOString();
+    const usuarioId = opciones?.usuarioId?.trim() || USUARIO_POR_DEFECTO;
+    const normalizada = normalizarOrden({
+      ...combinada,
+      actualizadoEn: opciones?.marcarActualizacion === false ? actual.actualizadoEn : ahora,
+      actualizadoPor:
+        opciones?.marcarActualizacion === false ? actual.actualizadoPor : usuarioId,
+    });
+    if (!normalizada) throw new Error("Los cambios dejan la orden en un estado inválido.");
+
+    const actualizada = conEvento(normalizada, {
+      ...eventoBase(
+        "EDICION",
+        opciones?.descripcion?.trim() || "Edición de la orden",
+        usuarioId,
+        { fecha: ahora },
+      ),
+      detalle:
+        opciones?.detalle?.trim() ||
+        `Campos modificados: ${cambiados.join(", ")}`,
+    });
 
     ordenes[indice] = actualizada;
     escribirCrudo(ordenes);
@@ -408,39 +576,107 @@ export class LocalOrdenRepository implements OrdenRepository {
       },
     ];
     orden.estadoActual = estado;
+    orden.eventos = [
+      ...orden.eventos,
+      eventoBase("ESTADO", `Estado: ${META_ESTADO[estado].etiqueta}`, usuarioId, {
+        fecha,
+        estado,
+        detalle: nota?.trim() || undefined,
+      }),
+    ];
     ordenes[indice] = orden;
 
     escribirCrudo(ordenes);
     return orden;
   }
 
-  async actualizarItems(id: string, items: ItemServicio[]): Promise<OrdenServicio> {
+  async actualizarItems(
+    id: string,
+    items: ItemServicio[],
+    opciones?: OpcionesEdicion,
+  ): Promise<OrdenServicio> {
     const ordenes = leerCrudo();
     const indice = ordenes.findIndex((orden) => orden.id === id);
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
 
-    const totalCalculado = calcularTotalBs(items);
-    const totalPrevio = ordenes[indice].totalBs;
-    ordenes[indice].items = items;
-    // Los ítems importados del reporte no traen precio unitario: se conserva
-    // el total original mientras no se agregue un ítem con precio.
-    ordenes[indice].totalBs =
-      totalCalculado > 0 ? totalCalculado : items.length > 0 ? totalPrevio : 0;
+    const actual = ordenes[indice];
+    const normalizados = normalizarItems(items);
+    if (JSON.stringify(normalizados) === JSON.stringify(actual.items)) return actual;
+
+    const totalCalculado = calcularTotalBs(normalizados);
+    const totales = calcularTotalesCotizacion(normalizados);
+    const teniaItems = actual.items.length > 0;
+    const total = normalizados.length > 0 ? totalCalculado : teniaItems ? 0 : actual.totalBs;
+
+    const ahora = new Date().toISOString();
+    const usuarioId = opciones?.usuarioId?.trim() || USUARIO_POR_DEFECTO;
+    const actualizada = conEvento(
+      {
+        ...actual,
+        items: normalizados,
+        totalBs: total,
+        actualizadoEn: opciones?.marcarActualizacion === false ? actual.actualizadoEn : ahora,
+        actualizadoPor:
+          opciones?.marcarActualizacion === false ? actual.actualizadoPor : usuarioId,
+      },
+      {
+        ...eventoBase(
+          "COTIZACION",
+          opciones?.descripcion?.trim() || "Cotización actualizada",
+          usuarioId,
+          { fecha: ahora },
+        ),
+        detalle:
+          opciones?.detalle?.trim() ||
+          `${normalizados.length} ítem(s) · Total aprobado ${totales.totalAprobado.toFixed(2)} Bs. ` +
+            `· Mano de obra ${totales.manoObraAprobada.toFixed(2)} Bs. ` +
+            `· Insumos ${totales.insumosAprobados.toFixed(2)} Bs.`,
+      },
+    );
+
+    ordenes[indice] = actualizada;
     escribirCrudo(ordenes);
-    return ordenes[indice];
+    return actualizada;
   }
 
-  async actualizarChecklist(id: string, checklist: ChecklistQa): Promise<OrdenServicio> {
+  async actualizarChecklist(
+    id: string,
+    checklist: ChecklistQa,
+    opciones?: OpcionesEdicion,
+  ): Promise<OrdenServicio> {
     const ordenes = leerCrudo();
     const indice = ordenes.findIndex((orden) => orden.id === id);
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
 
-    ordenes[indice].checklistQa = { ...crearChecklistQaVacio(), ...checklist };
+    const actual = ordenes[indice];
+    const siguiente = { ...crearChecklistQaVacio(), ...checklist };
+    if (JSON.stringify(siguiente) === JSON.stringify(actual.checklistQa)) return actual;
+
+    const ahora = new Date().toISOString();
+    const usuarioId = opciones?.usuarioId?.trim() || USUARIO_POR_DEFECTO;
+    const actualizada = conEvento(
+      {
+        ...actual,
+        checklistQa: siguiente,
+        actualizadoEn: opciones?.marcarActualizacion === false ? actual.actualizadoEn : ahora,
+        actualizadoPor:
+          opciones?.marcarActualizacion === false ? actual.actualizadoPor : usuarioId,
+      },
+      eventoBase("QA", opciones?.descripcion?.trim() || "Checklist de calidad actualizado", usuarioId, {
+        fecha: ahora,
+      }),
+    );
+
+    ordenes[indice] = actualizada;
     escribirCrudo(ordenes);
-    return ordenes[indice];
+    return actualizada;
   }
 
-  async agregarNotaSeguimiento(id: string, textoNota: string): Promise<OrdenServicio> {
+  async agregarNotaSeguimiento(
+    id: string,
+    textoNota: string,
+    usuarioId = USUARIO_POR_DEFECTO,
+  ): Promise<OrdenServicio> {
     const ordenes = leerCrudo();
     const indice = ordenes.findIndex((orden) => orden.id === id);
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
@@ -448,14 +684,27 @@ export class LocalOrdenRepository implements OrdenRepository {
     const limpia = textoNota.trim();
     if (!limpia) return ordenes[indice];
 
+    const ahora = new Date().toISOString();
+    const actual = ordenes[indice];
     const nota: NotaSeguimiento = {
       id: generarId(),
-      fecha: new Date().toISOString(),
+      fecha: ahora,
       texto: limpia,
     };
-    ordenes[indice].notasSeguimiento = [...ordenes[indice].notasSeguimiento, nota];
+    const actualizada = conEvento(
+      {
+        ...actual,
+        notasSeguimiento: [...actual.notasSeguimiento, nota],
+      },
+      eventoBase("NOTA", "Nota de seguimiento", usuarioId, {
+        fecha: ahora,
+        detalle: limpia,
+      }),
+    );
+
+    ordenes[indice] = actualizada;
     escribirCrudo(ordenes);
-    return ordenes[indice];
+    return actualizada;
   }
 
   async actualizarSolucion(
@@ -467,15 +716,25 @@ export class LocalOrdenRepository implements OrdenRepository {
     const indice = ordenes.findIndex((orden) => orden.id === id);
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
 
-    ordenes[indice].solucionProblema = {
-      causaRaiz: solucion.causaRaiz.trim(),
-      trabajoRealizado: solucion.trabajoRealizado.trim(),
-      repuestosUsados: solucion.repuestosUsados.trim(),
-      actualizadoEn: new Date().toISOString(),
-      actualizadoPor: usuarioId,
-    };
+    const actual = ordenes[indice];
+    const ahora = new Date().toISOString();
+    const actualizada = conEvento(
+      {
+        ...actual,
+        solucionProblema: {
+          causaRaiz: solucion.causaRaiz.trim(),
+          trabajoRealizado: solucion.trabajoRealizado.trim(),
+          repuestosUsados: solucion.repuestosUsados.trim(),
+          actualizadoEn: ahora,
+          actualizadoPor: usuarioId,
+        },
+      },
+      eventoBase("SOLUCION", "Solución técnica actualizada", usuarioId, { fecha: ahora }),
+    );
+
+    ordenes[indice] = actualizada;
     escribirCrudo(ordenes);
-    return ordenes[indice];
+    return actualizada;
   }
 
   async agregarSugerencia(
@@ -488,12 +747,22 @@ export class LocalOrdenRepository implements OrdenRepository {
     if (indice < 0) throw new Error(`No se encontró la orden ${id}.`);
     if (!sugerencia.texto.trim()) return ordenes[indice];
 
-    ordenes[indice].sugerencias = [
-      crearSugerencia(sugerencia, autor),
-      ...ordenes[indice].sugerencias,
-    ];
+    const actual = ordenes[indice];
+    const nueva = crearSugerencia(sugerencia, autor);
+    const actualizada = conEvento(
+      {
+        ...actual,
+        sugerencias: [nueva, ...actual.sugerencias],
+      },
+      eventoBase("SUGERENCIA", `Sugerencia (${nueva.tipo.toLowerCase()})`, autor, {
+        fecha: nueva.fecha,
+        detalle: nueva.texto,
+      }),
+    );
+
+    ordenes[indice] = actualizada;
     escribirCrudo(ordenes);
-    return ordenes[indice];
+    return actualizada;
   }
 
   async alternarSugerenciaAtendida(id: string, sugerenciaId: string): Promise<OrdenServicio> {
@@ -522,3 +791,12 @@ export class LocalOrdenRepository implements OrdenRepository {
 export const ordenRepository: OrdenRepository = new LocalOrdenRepository();
 
 export { USUARIO_POR_DEFECTO };
+
+/** Suma de desglose de una lista de ítems (atajo usado por la UI). */
+export function totalesDeItems(items: readonly ItemServicio[]): ReturnType<
+  typeof calcularTotalesCotizacion
+> {
+  return calcularTotalesCotizacion(items);
+}
+
+export { desglosarItem };
