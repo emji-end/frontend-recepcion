@@ -32,14 +32,19 @@ components/ui/           UI compartida (botones, tarjetas, tabs, campos, checkbo
 core/domain/             Modelos puros: orden, cliente, equipo, estados, usuario, técnico, tarifa, pedido, importación
 core/repositories/       Contratos + implementaciones localStorage (orden, cliente, equipo, técnico…)
 core/utils/              Tiempos/SLA, ediciones recientes, WhatsApp, sesión de usuario/rol
-modules/                 Módulos por funcionalidad (recepción, clientes, equipos, diagnóstico, seguimiento,
-                         QA, solución, sugerencias, importación, reportes, taller)
-docs/                    Informe de integración, esquema Supabase y guía de migración
+modules/                 Módulos por funcionalidad; cada uno con components/ (formularios y registros),
+                         utils/ (cálculos puros) y hooks/ (estado compartido)
+docs/                    Arquitectura por módulos, informe de integración, esquema Supabase y migración
 ```
 
 La UI solo conoce las interfaces (`OrdenRepository`, `ClienteRepository`,
 `EquipoRepository`, …). Cambiar el singleton exportado por una implementación
 Supabase no obliga a tocar páginas ni componentes.
+
+Cada página de `app/` actúa como composición delgada: los formularios, tablas y
+registros viven en `modules/<dominio>/components/`, los cálculos en `utils/` y el
+estado compartido en `hooks/`. El mapa completo de páginas a componentes está en
+`docs/ARQUITECTURA-MODULOS.md`.
 
 ## Navegación
 
