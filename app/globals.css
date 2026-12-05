@@ -7,6 +7,28 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Paleta del sistema: genera clases como bg-surface, border-line, text-muted */
+@theme {
+  --color-surface: #111114;      /* tarjetas y paneles */
+  --color-surface-2: #18181b;    /* hover, inputs, filas alternas */
+  --color-line: #27272a;         /* bordes */
+  --color-line-strong: #3f3f46;
+  --color-muted: #a1a1aa;        /* texto secundario */
+  --color-subtle: #71717a;       /* etiquetas y metadatos */
+
+  --color-brand: #10b981;
+  --color-brand-soft: rgb(16 185 129 / 0.12);
+
+  /* Estados semánticos */
+  --color-ok: #34d399;
+  --color-info: #38bdf8;
+  --color-warn: #fbbf24;
+  --color-danger: #fb7185;
+  --color-violet: #a78bfa;
+
+  --radius-card: 0.75rem;
+}
+
 :root {
   --background: #09090b;
   --foreground: #f4f4f5;
@@ -22,6 +44,7 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
@@ -29,9 +52,33 @@ body {
   color: #fff;
 }
 
+/* Números alineados en tablas, KPIs y montos en Bs. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Foco visible y consistente */
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* Resalta una fila recién creada o editada, por 2.5 s */
+@keyframes row-flash {
+  from { background-color: rgb(16 185 129 / 0.18); }
+  to   { background-color: transparent; }
+}
+.row-flash {
+  animation: row-flash 2.5s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-flash { animation: none; }
+}
+
 * {
   scrollbar-width: thin;
-  scrollbar-color: #3f3f46 transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -40,7 +87,7 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: #3f3f46;
+  background: var(--color-line-strong);
   border-radius: 9999px;
 }
 

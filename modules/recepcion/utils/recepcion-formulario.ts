@@ -120,7 +120,8 @@ export function validar(datos: Formulario, ventas: readonly VentaAdicional[]): E
     const descripcion = venta.descripcion.trim();
     const precio = Number.parseFloat(venta.precio.replace(",", "."));
     if (!descripcion || !Number.isFinite(precio) || precio < 0) {
-      errores.ventas = "Complete la descripción y el precio de cada venta adicional (o elimine la fila).";
+      errores.ventas =
+        "Complete la descripción y el precio de cada venta adicional (o elimine la fila).";
       break;
     }
   }

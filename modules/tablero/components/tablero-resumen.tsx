@@ -11,6 +11,8 @@ interface TableroResumenProps {
 }
 
 export function TableroResumen({ resumen, totalFiltradas }: TableroResumenProps) {
+  const totalBarra = Math.max(1, totalFiltradas);
+
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="p-4 lg:col-span-2">
@@ -24,16 +26,30 @@ export function TableroResumen({ resumen, totalFiltradas }: TableroResumenProps)
         </div>
         <ul className="space-y-2">
           {FLUJO_ESTADOS.map((estado) => {
+            const meta = META_ESTADO[estado];
+            if (!meta) return null;
+
             const valor = resumen.porEstado.get(estado) ?? 0;
-            const total = Math.max(1, totalFiltradas);
+            const porcentaje = Math.min(100, Math.max(0, (valor / totalBarra) * 100));
+
             return (
               <li key={estado} className="flex items-center gap-2 text-xs">
-                <span className={cn("size-1.5 shrink-0 rounded-full", META_ESTADO[estado].punto)} />
-                <span className="w-40 shrink-0 text-zinc-400">{META_ESTADO[estado].etiqueta}</span>
+                <span
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    meta.punto || "bg-zinc-500",
+                  )}
+                />
+                <span className="w-40 shrink-0 truncate text-zinc-400">
+                  {meta.etiqueta || estado}
+                </span>
                 <span className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-800">
                   <span
-                    className={cn("block h-full rounded-full", META_ESTADO[estado].punto)}
-                    style={{ width: `${(valor / total) * 100}%` }}
+                    className={cn(
+                      "block h-full rounded-full transition-all",
+                      meta.punto || "bg-zinc-500",
+                    )}
+                    style={{ width: `${porcentaje}%` }}
                   />
                 </span>
                 <span className="w-8 text-right tabular-nums text-zinc-300">{valor}</span>
@@ -60,7 +76,10 @@ export function TableroResumen({ resumen, totalFiltradas }: TableroResumenProps)
                     <span className="tabular-nums text-zinc-300">{valor}</span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${(valor / max) * 100}%` }} />
+                    <div
+                      className="h-full rounded-full bg-emerald-500"
+                      style={{ width: `${(valor / max) * 100}%` }}
+                    />
                   </div>
                 </li>
               );

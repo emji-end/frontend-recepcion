@@ -1,4 +1,3 @@
-import { esEditadaRecientemente } from "@/core/utils/tiempos";
 import type { OrdenServicio } from "@/core/domain/orden";
 
 export interface Filtros {
@@ -25,12 +24,24 @@ export function fechaMs(valor?: string): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-/** Última actividad: edición, registro en sistema o recepción. */
-export function fechaActividad(orden: OrdenServicio): number {
+/**
+ * Última actividad de una orden: lo más reciente entre su edición, su registro
+ * en el sistema y su recepción.
+ *
+ * - `ahora` llega desde la página (no se lee el reloj aquí). Una fecha de
+ *   recepción posterior a `ahora` (error de captura o de importación) no cuenta:
+ *   nunca debe colocar una orden por encima de lo que pasó hoy.
+ *   Con `ahora = 0` (antes de montar en el navegador) no se descarta ninguna.
+ * - Los registros importados conservan su fecha histórica de recepción; no se
+ *   deben saltar al inicio solo porque se importaron hoy.
+ */
+export function fechaActividad(orden: OrdenServicio, ahora = 0): number {
+  const limite = ahora > 0 ? ahora : Number.POSITIVE_INFINITY;
   const recepcion = fechaMs(orden.fechaRecepcion);
-  // Los registros importados conservan su fecha histórica de recepción; no se
-  // deben saltar al inicio solo porque se importaron hoy.
-  const base = orden.origen ? recepcion : Math.max(fechaMs(orden.creadoEn), recepcion);
+  const recepcionValida = recepcion > limite ? 0 : recepcion;
+  const base = orden.origen
+    ? recepcionValida
+    : Math.max(fechaMs(orden.creadoEn), recepcionValida);
   return Math.max(fechaMs(orden.actualizadoEn), base);
 }
 
@@ -51,6 +62,7 @@ export function registroIncompleto(orden: OrdenServicio): boolean {
 export function ordenarOrdenes(
   ordenes: readonly OrdenServicio[],
   criterio: OrdenTablero,
+  ahora = 0,
 ): OrdenServicio[] {
   return [...ordenes].sort((a, b) => {
     const incompletoA = registroIncompleto(a);
@@ -58,14 +70,8 @@ export function ordenarOrdenes(
     if (incompletoA !== incompletoB) return incompletoA ? 1 : -1;
 
     if (criterio === "RECIENTES") {
-      // Primero lo editado en las últimas 24 h; luego la actividad más reciente.
-      const editadaA = esEditadaRecientemente(a);
-      const editadaB = esEditadaRecientemente(b);
-      if (editadaA !== editadaB) return editadaA ? -1 : 1;
-      if (editadaA && editadaB) {
-        return fechaMs(b.actualizadoEn) - fechaMs(a.actualizadoEn);
-      }
-      return fechaActividad(b) - fechaActividad(a);
+      // Un solo criterio: lo último que pasó, sea un registro nuevo o una edición.
+      return fechaActividad(b, ahora) - fechaActividad(a, ahora);
     }
 
     if (criterio === "ANTIGUAS") {
@@ -79,7 +85,7 @@ export function ordenarOrdenes(
     if (criterio === "EDITADAS") {
       return (
         fechaMs(b.actualizadoEn) - fechaMs(a.actualizadoEn) ||
-        fechaActividad(b) - fechaActividad(a)
+        fechaActividad(b, ahora) - fechaActividad(a, ahora)
       );
     }
 
@@ -93,7 +99,7 @@ export function ordenarOrdenes(
       return fechaA - fechaB;
     }
 
-    return b.totalBs - a.totalBs || fechaActividad(b) - fechaActividad(a);
+    return b.totalBs - a.totalBs || fechaActividad(b, ahora) - fechaActividad(a, ahora);
   });
 }
 
@@ -122,8 +128,8 @@ export function rangoFechas(ordenes: readonly OrdenServicio[]): { desde?: string
   let minimo = Number.POSITIVE_INFINITY;
   let maximo = Number.NEGATIVE_INFINITY;
   for (const orden of ordenes) {
-    const valor = new Date(orden.fechaRecepcion).getTime();
-    if (!Number.isFinite(valor)) continue;
+    const valor = fechaMs(orden.fechaRecepcion);
+    if (valor <= 0) continue;
     minimo = Math.min(minimo, valor);
     maximo = Math.max(maximo, valor);
   }

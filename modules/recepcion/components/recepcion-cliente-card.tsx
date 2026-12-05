@@ -2,7 +2,7 @@
 
 import { UserRound } from "lucide-react";
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ClienteSugerencias } from "@/modules/clientes/components/cliente-sugerencias";
@@ -34,20 +34,21 @@ export function RecepcionClienteCard({
   onDesvincular,
 }: RecepcionClienteCardProps) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
+    <Card className="h-full">
+      <CardContent className="pt-4 pb-4 space-y-3">
+        {/* Título compacto */}
+        <div className="flex items-center gap-2">
           <UserRound className="size-4 text-emerald-400" aria-hidden />
-          Cliente
-        </CardTitle>
-        <CardDescription>
-          Escriba el celular o el nombre: si ya está registrado, vincule la orden para conservar su
-          historial.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="grid gap-3 md:grid-cols-2">
-          <Field label="Nombre del cliente" htmlFor="clienteNombre" required error={errores.clienteNombre}>
+          <h3 className="text-sm font-medium text-zinc-100">Cliente</h3>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Nombre del cliente"
+            htmlFor="clienteNombre"
+            required
+            error={errores.clienteNombre}
+          >
             <Input
               id="clienteNombre"
               placeholder="Nombre y apellido"
@@ -61,7 +62,7 @@ export function RecepcionClienteCard({
             htmlFor="clienteCelular"
             required
             error={errores.clienteCelular}
-            hint="Ej: 71234567 (se añade 591 para WhatsApp)."
+            hint="Se añade 591 automáticamente"
           >
             <Input
               id="clienteCelular"

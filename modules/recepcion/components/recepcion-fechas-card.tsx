@@ -4,7 +4,7 @@ import { CalendarClock, CalendarDays, Clock } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { formatearFechaHora } from "@/core/utils/tiempos";
@@ -30,24 +30,20 @@ export function RecepcionFechasCard({
 }: RecepcionFechasCardProps) {
   return (
     <Card className="border-emerald-500/25 bg-emerald-500/[0.03]">
-      <CardHeader>
-        <CardTitle>
+      <CardContent className="pt-4 pb-4 space-y-3">
+        {/* Título compacto */}
+        <div className="flex items-center gap-2">
           <CalendarClock className="size-4 text-emerald-400" aria-hidden />
-          Fechas de recepción y entrega
-        </CardTitle>
-        <CardDescription>
-          La recepción arranca el control de tiempos. Por defecto es ahora, pero puede editarla si
-          la boleta es de otro momento.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+          <h3 className="text-sm font-medium text-zinc-100">Fechas de recepción y entrega</h3>
+        </div>
+
+        {/* Campos de fecha */}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             label="Fecha y hora de recepción"
             htmlFor="fechaRecepcion"
             required
             error={errores.fechaRecepcion}
-            hint="Se usa para calcular el tiempo en taller y las alertas de SLA."
           >
             <Input
               id="fechaRecepcion"
@@ -61,7 +57,6 @@ export function RecepcionFechasCard({
             label="Fecha y hora de entrega estimada"
             htmlFor="fechaEntregaEstimada"
             error={errores.fechaEntregaEstimada}
-            hint="Puede quedar vacía si todavía no hay fecha prometida."
           >
             <Input
               id="fechaEntregaEstimada"
@@ -72,24 +67,28 @@ export function RecepcionFechasCard({
           </Field>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+        {/* Atajos + resumen en una sola línea */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-zinc-500">
             <Clock className="size-3" aria-hidden />
             Atajos
           </span>
+
           <Button
             type="button"
             variant={entregaHoy ? "default" : "outline"}
             size="sm"
+            className="h-7 px-2.5 text-xs"
             onClick={() => onCambiar("fechaEntregaEstimada", hoyMismo())}
           >
-            <CalendarDays aria-hidden />
-            Hoy mismo
+            <CalendarDays className="size-3.5" aria-hidden />
+            Hoy
           </Button>
           <Button
             type="button"
             variant="outline"
             size="sm"
+            className="h-7 px-2.5 text-xs"
             onClick={() => onCambiar("fechaEntregaEstimada", enDias(1))}
           >
             Mañana
@@ -98,6 +97,7 @@ export function RecepcionFechasCard({
             type="button"
             variant="outline"
             size="sm"
+            className="h-7 px-2.5 text-xs"
             onClick={() => onCambiar("fechaEntregaEstimada", enDias(2))}
           >
             +2 días
@@ -106,24 +106,24 @@ export function RecepcionFechasCard({
             type="button"
             variant="ghost"
             size="sm"
+            className="h-7 px-2.5 text-xs"
             onClick={() => onCambiar("fechaEntregaEstimada", "")}
           >
             Sin fecha
           </Button>
-        </div>
 
-        {formulario.fechaEntregaEstimada ? (
-          <p className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
-            <Badge variant={entregaHoy ? "success" : "neutral"}>
-              {entregaHoy ? "Entrega hoy" : "Entrega prometida"}
-            </Badge>
-            {formatearFechaHora(new Date(formulario.fechaEntregaEstimada).toISOString())}
-            <span className="text-zinc-600">·</span>
-            Recepción {formulario.fechaRecepcion
-              ? formatearFechaHora(new Date(formulario.fechaRecepcion).toISOString())
-              : "—"}
-          </p>
-        ) : null}
+          {/* Resumen a la derecha */}
+          {formulario.fechaEntregaEstimada && (
+            <div className="ml-auto flex items-center gap-2 text-[11px] text-zinc-400">
+              <Badge variant={entregaHoy ? "success" : "neutral"} className="h-5 px-1.5 text-[10px]">
+                {entregaHoy ? "Hoy" : "Prometida"}
+              </Badge>
+              <span>
+                {formatearFechaHora(new Date(formulario.fechaEntregaEstimada).toISOString())}
+              </span>
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
