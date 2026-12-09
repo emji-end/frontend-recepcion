@@ -70,6 +70,7 @@ import type { OrdenRepository } from "./orden.repository";
 
 
 
+
 export const CLAVE_ALMACENAMIENTO = "compmaster_ordenes_v1";
 
 /** Evento interno para que el tablero se refresque al cambiar datos. */
@@ -1605,8 +1606,17 @@ escribirCrudo(leerCrudo().filter((orden) => orden.id !== id));
 Singleton que consume la UI. Cambiar esta línea por `new SupabaseOrdenRepository()`
 es el único paso necesario para migrar de localStorage a base de datos.
 */
+import { getSupabaseClient } from "../supabase/client";
+import { SupabaseOrdenRepository } from "./supabase-orden.repository";
 
-export const ordenRepository: OrdenRepository = new LocalOrdenRepository();
+/**
+ * Singleton que consume la UI.
+ * Usa Supabase cuando existen las variables públicas configuradas;
+ * si no, cae en LocalOrdenRepository como respaldo local.
+ */
+export const ordenRepository: OrdenRepository = getSupabaseClient()
+  ? new SupabaseOrdenRepository()
+  : new LocalOrdenRepository();
 
 
 
