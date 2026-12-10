@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Calculator,
   CheckCircle2,
@@ -37,6 +37,8 @@ interface BitacoraNotasProps {
   onActualizada: (orden: OrdenServicio) => void;
 }
 
+const ESTILO_DEFAULT_EVENTO = "border-zinc-600/40 bg-zinc-700/20 text-zinc-300";
+
 const ESTILO_EVENTO: Record<TipoEventoOrden, string> = {
   CREACION: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
   ESTADO: "border-sky-500/40 bg-sky-500/10 text-sky-300",
@@ -65,12 +67,19 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const eventos = [...orden.eventos].reverse();
-  const notas = [...orden.notasSeguimiento].reverse();
+  const eventos = useMemo(
+    () => (Array.isArray(orden?.eventos) ? [...orden.eventos].reverse() : []),
+    [orden?.eventos],
+  );
+
+  const notas = useMemo(
+    () => (Array.isArray(orden?.notasSeguimiento) ? [...orden.notasSeguimiento].reverse() : []),
+    [orden?.notasSeguimiento],
+  );
 
   async function agregarNota(): Promise<void> {
     const limpia = texto.trim();
-    if (!limpia) return;
+    if (!limpia || !orden?.id) return;
 
     setGuardando(true);
     setError(null);
@@ -78,7 +87,7 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
       const actualizada = await ordenRepository.agregarNotaSeguimiento(
         orden.id,
         limpia,
-        usuario.id,
+        usuario?.id ?? "sistema",
       );
       onActualizada(actualizada);
       setTexto("");
@@ -90,35 +99,37 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <History className="size-4 text-emerald-400" aria-hidden />
-          Historial y seguimiento
+    <Card className="min-w-0 overflow-hidden">
+      <CardHeader className="px-4 py-4 sm:px-6">
+        <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+          <History className="size-4 shrink-0 text-emerald-400" aria-hidden />
+          <span className="truncate">Historial y seguimiento</span>
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="text-xs sm:text-sm">
           Estados, ediciones, cotizaciones, QA y notas con fecha, hora y usuario.
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="space-y-5">
-        <section>
-          <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+      <CardContent className="space-y-5 px-4 pb-4 sm:px-6 sm:pb-6">
+        <section className="min-w-0">
+          <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
             Historial de la orden ({eventos.length})
           </h3>
           {eventos.length === 0 ? (
-            <p className="text-xs text-zinc-500">Sin eventos registrados.</p>
+            <p className="rounded-md border border-dashed border-zinc-800 px-3 py-3 text-xs text-zinc-500">
+              Sin eventos registrados.
+            </p>
           ) : (
             <ol className="relative space-y-3 border-l border-zinc-800 pl-4">
-              {eventos.map((evento) => renderEvento(evento))}
+              {eventos.map((evento, index) => renderEvento(evento, index))}
             </ol>
           )}
         </section>
 
-        <section>
-          <h3 className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
-            <StickyNote className="size-3" aria-hidden />
-            Notas de seguimiento
+        <section className="min-w-0">
+          <h3 className="mb-2.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+            <StickyNote className="size-3 shrink-0" aria-hidden />
+            <span>Notas de seguimiento</span>
           </h3>
 
           {notas.length === 0 ? (
@@ -127,13 +138,15 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
             </p>
           ) : (
             <ul className="space-y-2">
-              {notas.map((nota) => (
+              {notas.map((nota, idx) => (
                 <li
-                  key={nota.id}
-                  className="rounded-md border border-zinc-800 bg-zinc-950/50 px-3 py-2"
+                  key={nota?.id ?? `nota-${idx}`}
+                  className="min-w-0 rounded-md border border-zinc-800 bg-zinc-950/50 px-3 py-2"
                 >
-                  <p className="text-xs text-zinc-300">{nota.texto}</p>
-                  <p className="mt-1 text-[10px] text-zinc-500">{formatearFechaHora(nota.fecha)}</p>
+                  <p className="break-words text-xs text-zinc-300">{nota?.texto ?? ""}</p>
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    {nota?.fecha ? formatearFechaHora(nota.fecha) : "Sin fecha"}
+                  </p>
                 </li>
               ))}
             </ul>
@@ -146,19 +159,23 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
               onChange={(evento) => setTexto(evento.target.value)}
               placeholder="Ej: Cliente aprobó el cambio de disco. Se pidió repuesto…"
               aria-label="Nueva nota de seguimiento"
+              className="w-full min-w-0 text-xs sm:text-sm"
             />
-            {error ? <p className="text-[11px] text-red-400">{error}</p> : null}
+            {error ? (
+              <p className="break-words text-[11px] text-red-400">{error}</p>
+            ) : null}
             <div className="flex justify-end">
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => void agregarNota()}
                 disabled={guardando || !texto.trim()}
+                className="w-full justify-center sm:w-auto"
               >
                 {guardando ? (
-                  <Loader2 className="animate-spin" aria-hidden />
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
                 ) : (
-                  <Send aria-hidden />
+                  <Send className="size-3.5" aria-hidden />
                 )}
                 Agregar nota
               </Button>
@@ -166,46 +183,50 @@ export function BitacoraNotas({ orden, onActualizada }: BitacoraNotasProps) {
           </div>
         </section>
 
-        <p className="flex items-center gap-1.5 text-[10px] text-zinc-600">
-          <MessageSquarePlus className="size-3" aria-hidden />
-          Cada cambio queda registrado con fecha y hora exactas.
+        <p className="flex items-center gap-1.5 text-[10px] text-zinc-500">
+          <MessageSquarePlus className="size-3 shrink-0" aria-hidden />
+          <span>Cada cambio queda registrado con fecha y hora exactas.</span>
         </p>
       </CardContent>
     </Card>
   );
 }
 
-function renderEvento(evento: EventoOrden) {
-  const Icono = ICONO_EVENTO[evento.tipo];
-  const metaEstado = evento.estado ? META_ESTADO[evento.estado] : null;
+function renderEvento(evento: EventoOrden, indiceFallback: number) {
+  const tipo = evento?.tipo;
+  const IconoSegura: LucideIcon = (tipo && ICONO_EVENTO[tipo]) || History;
+  const estiloBadge = (tipo && ESTILO_EVENTO[tipo]) || ESTILO_DEFAULT_EVENTO;
+  const etiquetaTipo = (tipo && ETIQUETA_EVENTO[tipo]) || String(tipo ?? "EVENTO");
+  const metaEstado = evento?.estado ? META_ESTADO[evento.estado] : null;
 
   return (
-    <li key={evento.id} className="relative">
+    <li key={evento?.id ?? `evento-${indiceFallback}`} className="relative min-w-0">
       <span
         className={cn(
           "absolute -left-[1.45rem] top-1 flex size-4 items-center justify-center rounded-full border ring-4 ring-zinc-900",
-          ESTILO_EVENTO[evento.tipo],
+          estiloBadge,
         )}
         aria-hidden
       >
-        <Icono className="size-2.5" />
+        <IconoSegura className="size-2.5" />
       </span>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <Badge className={ESTILO_EVENTO[evento.tipo]}>
-          {ETIQUETA_EVENTO[evento.tipo]}
-        </Badge>
-        <span className="text-xs font-semibold text-zinc-200">{evento.descripcion}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge className={cn("shrink-0", estiloBadge)}>{etiquetaTipo}</Badge>
+        <span className="break-words text-xs font-semibold text-zinc-200">
+          {evento?.descripcion ?? ""}
+        </span>
         {metaEstado ? (
           <span className={cn("text-[10px] font-medium", metaEstado.texto)}>
             {metaEstado.etiqueta}
           </span>
         ) : null}
       </div>
-      <p className="mt-0.5 text-[10px] text-zinc-500">
-        {formatearFechaHora(evento.fecha)} · {evento.usuarioId}
+      <p className="mt-0.5 break-words text-[10px] text-zinc-500">
+        {evento?.fecha ? formatearFechaHora(evento.fecha) : "Sin fecha"}
+        {evento?.usuarioId ? ` · ${evento.usuarioId}` : ""}
       </p>
-      {evento.detalle ? (
-        <p className="mt-0.5 text-[11px] text-zinc-400">{evento.detalle}</p>
+      {evento?.detalle ? (
+        <p className="mt-0.5 break-words text-[11px] text-zinc-400">{evento.detalle}</p>
       ) : null}
     </li>
   );
